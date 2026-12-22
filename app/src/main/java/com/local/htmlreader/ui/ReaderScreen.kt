@@ -335,6 +335,25 @@ fun ReaderScreen(
                                     return assetLoader.shouldInterceptRequest(request.url)
                                 }
 
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest
+                                ): Boolean {
+                                    val target = request.url ?: return false
+                                    val targetBase = target.toString().substringBefore('#')
+                                    val currentBase = view?.url?.substringBefore('#')
+                                    val fragment = target.fragment
+                                    // 同文档 #锚点跳转：直接平滑滚动到对应元素，不重载页面
+                                    if (!fragment.isNullOrEmpty() && (targetBase == currentBase || targetBase == virtualUrl)) {
+                                        view?.evaluateJavascript(
+                                            ReaderScripts.scrollToElementScript(fragment),
+                                            null
+                                        )
+                                        return true
+                                    }
+                                    return false
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     view?.evaluateJavascript(
@@ -353,7 +372,8 @@ fun ReaderScreen(
                         }
                     },
                     update = { wv ->
-                        if (wv.url != virtualUrl && reloadNonce >= 0) {
+                        val currentBase = wv.url?.substringBefore('#')
+                        if (currentBase != virtualUrl && reloadNonce >= 0) {
                             wv.loadUrl(virtualUrl)
                         }
                     }
