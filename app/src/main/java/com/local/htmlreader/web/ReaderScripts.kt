@@ -7,13 +7,28 @@ object ReaderScripts {
     /**
      * 注入阅读器核心脚本：
      * 1. 监听滚动并节流回传滚动比例 (0.0 ~ 1.0)
-     * 2. 扫描 h1-h4 生成目录大纲
-     * 3. 精准恢复上次阅读位置（适配动态排版延迟）
+     * 2. 拦截同页 #锚点点击（兼容中文/URL编码/name 属性）
+     * 3. 扫描 h1-h4 生成原生目录大纲
+     * 4. 仅在初始无锚点且用户未操作时恢复上次阅读进度
      */
     fun bootstrapScript(initialProgress: Float): String = """
         (function() {
+            function findTargetElement(rawHash) {
+                if (!rawHash) return null;
+                var clean = rawHash.replace(/^#/, '');
+                if (!clean) return null;
+                var decoded = clean;
+                try { decoded = decodeURIComponent(clean); } catch (e) {}
+                return document.getElementById(decoded)
+                    || document.getElementById(clean)
+                    || document.querySelector('[name="' + decoded.replace(/"/g, '\\"') + '"]')
+                    || document.querySelector('[name="' + clean.replace(/"/g, '\\"') + '"]');
+            }
+
             if (!window.__readerBootstrapped) {
                 window.__readerBootstrapped = true;
+                window.__readerUserInteracted = false;
+
                 var timer = null;
                 function reportProgress() {
                     var maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
@@ -26,6 +41,22 @@ object ReaderScripts {
                     if (timer) clearTimeout(timer);
                     timer = setTimeout(reportProgress, 280);
                 }, { passive: true });
+
+                // 兼容内置目录 <a href="#..."> 点击跳转
+                document.addEventListener('click', function(e) {
+                    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                    if (!a) return;
+                    var href = a.getAttribute('href') || '';
+                    if (href.charAt(0) === '#' && href.length > 1) {
+                        var el = findTargetElement(href);
+                        if (el) {
+                            e.preventDefault();
+                            window.__readerUserInteracted = true;
+                            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            setTimeout(reportProgress, 350);
+                        }
+                    }
+                }, true);
             }
 
             var headings = document.querySelectorAll('h1, h2, h3, h4');
@@ -45,8 +76,9 @@ object ReaderScripts {
             }
 
             var targetRatio = $initialProgress;
-            if (targetRatio > 0.005) {
+            if (targetRatio > 0.005 && !window.location.hash && !window.__readerUserInteracted) {
                 function applyScroll() {
+                    if (window.location.hash || window.__readerUserInteracted) return;
                     var maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
                     if (maxScroll > 0) {
                         window.scrollTo(0, Math.round(maxScroll * targetRatio));
@@ -117,11 +149,18 @@ object ReaderScripts {
     }
 
     fun scrollToElementScript(elementId: String): String {
-        val safeId = elementId.replace("'", "\\'")
+        val safeId = elementId.replace("\\", "\\\\").replace("'", "\\'")
         return """
             (function() {
-                var el = document.getElementById('$safeId');
+                var raw = '$safeId'.replace(/^#/, '');
+                var decoded = raw;
+                try { decoded = decodeURIComponent(raw); } catch (e) {}
+                var el = document.getElementById(decoded)
+                    || document.getElementById(raw)
+                    || document.querySelector('[name="' + decoded.replace(/"/g, '\\"') + '"]')
+                    || document.querySelector('[name="' + raw.replace(/"/g, '\\"') + '"]');
                 if (el) {
+                    window.__readerUserInteracted = true;
                     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
             })();
