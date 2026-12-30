@@ -37,7 +37,7 @@ jobs:
 
       - name: Report test results and index benchmark
         if: always()
-        run: grep -hE '(<testsuite |index-benchmark)' app/build/test-results/testDebugUnitTest/TEST-*.xml || true
+        run: grep -hE '(<testsuite |index-benchmark|html-benchmark)' app/build/test-results/testDebugUnitTest/TEST-*.xml || true
 
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/HtmlReader-Android17-v1.1.${{ github.run_number }}.apk

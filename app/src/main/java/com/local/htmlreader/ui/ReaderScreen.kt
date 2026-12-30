@@ -95,7 +95,7 @@ fun ReaderScreen(
             if (fullscreen) FilledTonalIconButton(
                 { panel = null },
                 Modifier.align(Alignment.BottomEnd).padding(16.dp)
-            ) { Icon(Icons.Default.FullscreenExit, "退出全屏") }
+            ) { Icon(ReaderIcons.collapse, "退出全屏") }
         }
     }
 
@@ -122,8 +122,8 @@ private fun ReaderControls(progress: FloatState, seek: (Float) -> Unit, show: (P
                 onValueChangeFinished = { drag?.let(seek); drag = null })
             Text("${(ratio * 100).toInt()}%", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 4.dp))
-            IconButton({ show(Panel.APPEARANCE) }) { Icon(Icons.Default.FormatSize, "阅读外观") }
-            IconButton({ show(Panel.FULLSCREEN) }) { Icon(Icons.Default.Fullscreen, "沉浸阅读") }
+            IconButton({ show(Panel.APPEARANCE) }) { Icon(ReaderIcons.type, "阅读外观") }
+            IconButton({ show(Panel.FULLSCREEN) }) { Icon(ReaderIcons.expand, "沉浸阅读") }
         }
     }
 }

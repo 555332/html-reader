@@ -13,11 +13,28 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.local.htmlreader.data.DocumentFormat
+
+// Five extra glyphs keep the debug APK independent of the full extended icon set.
+internal object ReaderIcons {
+    private fun glyph(name: String, path: String) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+            pathData = PathParser().parsePathString(path).toNodes(),
+            stroke = SolidColor(Color.Black), strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
+        ).build()
+
+    val folder = glyph("Folder", "M3 18V6Q3 4 5 4H10L12.5 7H19Q21 7 21 9V10M3 19H19L22 11H6L3 19Z")
+    val pin = glyph("Pin", "M7 3H17M9 3L8 11L5 14V15H19V14L16 11L15 3M12 15V22")
+    val type = glyph("Type", "M3 19L9 5L15 19M5.5 14H12.5M15 10H22M18.5 10V19")
+    val expand = glyph("Expand", "M4 9V4H9M15 4H20V9M4 15V20H9M15 20H20V15")
+    val collapse = glyph("Collapse", "M4 9H9V4M15 4V9H20M4 15H9V20M15 20V15H20")
+}
 
 // All layers share a 320 x 200 viewport. The small boat sits in the gap between the two banks.
 @Composable

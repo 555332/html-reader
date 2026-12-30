@@ -95,9 +95,9 @@ fun BookshelfScreen(
                         if (!search) {
                             if (documents.isNotEmpty()) IconButton({ search = true }) { Icon(Icons.Default.Search, "搜索书架") }
                             if (settings.boundFolderUri != null) IconButton(onSync, enabled = !busy) {
-                                Icon(Icons.Default.Sync, "同步文件夹")
+                                Icon(Icons.Default.Refresh, "同步文件夹")
                             }
-                            IconButton({ settingsOpen = true }) { Icon(Icons.Default.Tune, "书架设置") }
+                            IconButton({ settingsOpen = true }) { Icon(Icons.Default.Settings, "书架设置") }
                         }
                     }
                 )
@@ -146,7 +146,7 @@ fun BookshelfScreen(
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Text("书架设置", style = MaterialTheme.typography.titleLarge)
             TextButton({ settingsOpen = false; onBind() }, enabled = !busy) {
-                Icon(Icons.Default.FolderOpen, null)
+                Icon(ReaderIcons.folder, null)
                 Text(if (settings.boundFolderUri == null) "绑定文件夹" else "更换绑定文件夹", Modifier.padding(start = 8.dp))
             }
             HorizontalDivider()
@@ -194,7 +194,7 @@ private fun EmptyLibrary(busy: Boolean, onImport: () -> Unit, onBind: () -> Unit
             Text("导入文件", Modifier.padding(start = 8.dp))
         }
         TextButton(onBind, Modifier.padding(top = 4.dp), enabled = !busy) {
-            Icon(Icons.Default.FolderOpen, null, Modifier.size(19.dp))
+            Icon(ReaderIcons.folder, null, Modifier.size(19.dp))
             Text("绑定文件夹", Modifier.padding(start = 8.dp))
         }
         Spacer(Modifier.height(48.dp))
@@ -266,7 +266,7 @@ private fun DocumentRow(doc: HtmlDocument, open: () -> Unit, pin: () -> Unit, re
             BookSpine(doc.format)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (doc.isPinned) Icon(Icons.Default.PushPin, "已置顶", Modifier.padding(end = 4.dp).size(15.dp),
+                    if (doc.isPinned) Icon(ReaderIcons.pin, "已置顶", Modifier.padding(end = 4.dp).size(15.dp),
                         tint = MaterialTheme.colorScheme.primary)
                     Text(doc.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 }
@@ -277,8 +277,8 @@ private fun DocumentRow(doc: HtmlDocument, open: () -> Unit, pin: () -> Unit, re
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "管理 ${doc.fileName}") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(if (doc.isPinned) "取消置顶" else "置顶") },
-                        leadingIcon = { Icon(Icons.Default.PushPin, null) }, onClick = { menu = false; pin() })
-                    DropdownMenuItem(text = { Text("移出书架") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                        leadingIcon = { Icon(ReaderIcons.pin, null) }, onClick = { menu = false; pin() })
+                    DropdownMenuItem(text = { Text("移出书架") }, leadingIcon = { Icon(Icons.Default.Delete, null) },
                         onClick = { menu = false; remove() })
                 }
             }
