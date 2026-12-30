@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                     when {
                         !ready -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         current != null -> key(current.id) {
-                            ReaderScreen(current, settings, busy, snackbar, model, ::setImmersive)
+                            ReaderScreen(current, settings, busy, snackbar, model, ::setReaderFullscreen)
                         }
                         else -> holder.SaveableStateProvider("shelf") {
                             BookshelfScreen(
@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_VIEW) intent.data?.let { model.importFiles(listOf(it)) }
     }
 
-    private fun setImmersive(enabled: Boolean) {
+    private fun setReaderFullscreen(enabled: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (enabled) controller.hide(WindowInsetsCompat.Type.systemBars())

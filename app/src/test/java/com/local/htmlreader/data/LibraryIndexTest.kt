@@ -1,6 +1,8 @@
 package com.local.htmlreader.data
 
 import android.app.Application
+import android.net.Uri
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.*
@@ -18,6 +20,33 @@ import kotlin.system.measureNanoTime
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LibraryIndexTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
+
+    @Test fun batchImportRefreshAndReopen() = runBlocking {
+        val html = File(app.cacheDir, "note.html").apply { writeText("<title>初稿</title>") }
+        val text = File(app.cacheDir, "book.txt").apply { writeText("第一章") }
+        val other = File(app.cacheDir, "unsupported.pdf").apply { writeText("unsupported") }
+        val repo = DocumentRepository(app)
+        repo.loadIndex()
+        val result = repo.importFiles(listOf(html, text, other, html).map(Uri::fromFile))
+        assertEquals(2, result.updated.size)
+        assertEquals(1, result.failed)
+        val original = result.updated.first()
+        repo.togglePin(original.id)
+        repo.updateProgress(original.id, .48f, leaving = true)
+        html.writeText("<title>修订稿</title>")
+        val revised = repo.importFiles(listOf(Uri.fromFile(html))).updated.single()
+        assertEquals(original.id, revised.id)
+        assertEquals(original.sandboxRelPath, revised.sandboxRelPath)
+        repo.close()
+        val restored = DocumentRepository(app)
+        restored.loadIndex()
+        val first = restored.documents.value.first()
+        assertEquals("修订稿", first.title)
+        assertTrue(first.isPinned)
+        assertEquals(.48f, first.scrollProgress)
+        assertEquals(DocumentFormat.TEXT, restored.documents.value.last().format)
+        restored.close()
+    }
 
     @Test fun migratesOldIndexAndKeepsProgressAfterRestart() {
         val legacy = File(app.filesDir, "library_index.json")
