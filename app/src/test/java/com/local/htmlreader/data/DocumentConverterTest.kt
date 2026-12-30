@@ -52,6 +52,17 @@ class DocumentConverterTest {
         assertFalse(html.contains("href=\"javascript:"))
     }
 
+    @Test fun githubMarkdownRendersTableAndChecklist() {
+        val input = "# **笔记**\n\n| 内容 | 日期 |\n| --- | --- |\n| ~~旧~~ | 周一 |\n\n- [x] 完成"
+        val mirror = DocumentConverter.save(input.byteInputStream(), file, DocumentFormat.MARKDOWN)
+        val html = file.readText()
+        assertEquals("笔记", mirror.title)
+        assertTrue(html.contains("<table>"))
+        assertTrue(html.contains("<del>旧</del>"))
+        assertTrue(html.contains("type=\"checkbox\""))
+        assertTrue(html.contains("checked"))
+    }
+
     @Test fun conversionFailuresLeaveExistingMirrorIntact() {
         DocumentConverter.save("原文".byteInputStream(), file, DocumentFormat.HTML)
         assertThrows(CharacterCodingException::class.java) {

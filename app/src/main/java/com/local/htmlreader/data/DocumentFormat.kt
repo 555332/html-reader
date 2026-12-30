@@ -1,7 +1,12 @@
 package com.local.htmlreader.data
 
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
+import org.commonmark.node.Heading
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
+import org.commonmark.renderer.text.TextContentRenderer
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
@@ -34,8 +39,14 @@ internal data class Mirror(val title: String?, val bytes: Long)
 internal object DocumentConverter {
     private val htmlTitle = Regex("(?is)<title\\b[^>]*>(.*?)</title>")
     private val spaces = Regex("\\s+")
-    private val parser by lazy { Parser.builder().build() }
-    private val renderer by lazy { HtmlRenderer.builder().escapeHtml(true).sanitizeUrls(true).build() }
+    private val extensions by lazy {
+        listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create())
+    }
+    private val parser by lazy { Parser.builder().extensions(extensions).build() }
+    private val renderer by lazy {
+        HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build()
+    }
+    private val plain by lazy { TextContentRenderer.builder().build() }
     private const val MAX_MARKDOWN = 4 * 1024 * 1024
     private const val HEADER = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -47,6 +58,9 @@ internal object DocumentConverter {
         blockquote{margin:1em 0;padding-left:1em;border-left:3px solid #85a397}
         a{color:#216451}pre,code{background:#edf1ea;border-radius:.4em}
         pre{padding:.8em;overflow:auto;font-size:.85em}
+        table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.9em}
+        th,td{padding:.35em .7em;border:1px solid #87988d80;min-width:4em}
+        li:has(input[type=checkbox]){list-style:none}
         </style></head><body>"""
 
     // Keep the previous mirror readable until the new file is complete.
@@ -85,6 +99,7 @@ internal object DocumentConverter {
 
     private fun saveText(source: InputStream, file: File, format: DocumentFormat): Mirror {
         var total = 0L
+        var title: String? = null
         val markdown = if (format == DocumentFormat.MARKDOWN) StringBuilder() else null
         val counted = object : java.io.FilterInputStream(source) {
             override fun read(b: ByteArray, off: Int, len: Int): Int {
@@ -109,10 +124,15 @@ internal object DocumentConverter {
                 else out.escapeText(buffer, start, n)
             }
             if (markdown == null) out.write("</article>")
-            else renderer.render(parser.parse(markdown.toString()), out)
+            else {
+                val document = parser.parse(markdown.toString())
+                val heading = document.firstChild as? Heading
+                if (heading?.level == 1) title = plain.render(heading).trim().take(240).ifBlank { null }
+                renderer.render(document, out)
+            }
             out.write("</body></html>")
         }
-        return Mirror(null, total)
+        return Mirror(title, total)
     }
 
     private fun Writer.escapeText(chars: CharArray, start: Int, end: Int) {
