@@ -85,7 +85,7 @@ class LibraryIndexTest {
             for (doc in batch) {
                 current = (current + doc).sortedWith(order)
                 temp.writeText(json.encodeToString(current))
-                check(temp.renameTo(dest))
+                java.nio.file.Files.move(temp.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
             }
         }
         val before = mutableListOf<Long>()
