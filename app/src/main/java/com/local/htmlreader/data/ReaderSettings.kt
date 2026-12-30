@@ -1,9 +1,9 @@
 package com.local.htmlreader.data
 
 enum class ReaderThemeMode(val label: String) {
-    ORIGINAL("原网页"),
-    SEPIA("护眼纸感"),
-    DARK("夜间深色")
+    ORIGINAL("原色"),
+    SEPIA("纸张"),
+    DARK("夜间")
 }
 
 data class ReaderSettings(

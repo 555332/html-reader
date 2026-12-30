@@ -1,32 +1,35 @@
-# 静阅 HTML（Android 17 原生 HTML 阅读器）
+# 静阅
 
-专为解决安卓浏览器打开本地 HTML 经常“断联、失效、退后台重载丢进度”的痛点设计的轻量原生阅读器，完整适配 **Android 17 (API 37)**。
+Android 本地阅读器，支持 Android 8.0 及以上，目标版本 Android 17（API 37）。通过系统文件选择器导入文档，也可以绑定一个常用文件夹。
 
-## 为什么不会再“断联”？
+## 使用
 
-普通浏览器从文件管理器打开本地 HTML 时，系统只发放一次性的临时 `content://` 授权；一旦退后台被系统回收进程，权限失效就会直接断联白屏。
+- 点击「导入文件」可多选。单篇会直接打开，多篇会加入书架。还可以从文件管理器选择「静阅」打开。
+- 点击右上角的设置图标绑定或更换文件夹。同步会扫描根目录及其下三层子目录。已知修改时间、大小和名称均未变化时会跳过文件。
+- 在书架搜索标题或文件名，按最近阅读、最近导入或标题排序。每篇右侧的菜单可以置顶或移出书架。移除只删除应用内副本和进度，再次同步可能重新导入原文件。
+- 阅读时可查找文字、拖动进度、查看目录、切换原色／纸张／夜间模式和调整字号。全屏时点击右下角按钮或使用系统返回键退出。
+- 设置中可关闭「启动时继续上次阅读」或开启「阅读时保持屏幕常亮」。
 
-**静阅 HTML 的解决方案：**
-1. **自动沙盒镜像 + HTTPS 虚拟域名加载**：无论是点击导入，还是从 MT 管理器/系统文件/QQ/微信直接选择「静阅 HTML」打开，应用都会立刻把 HTML 镜像缓存到私有沙盒目录，并通过 `WebViewAssetLoader` 映射为 `https://appassets.androidplatform.net/library/...` 本地虚拟地址加载——不依赖临时 URI，无需明文 HTTP，切后台、锁屏、重启手机都永不断联。
-2. **SAF 持久化文件夹绑定**：可绑定一个常用文件夹（如学习笔记目录），通过 `takePersistableUriPermission` 持久授权，随时点右上角一键同步最新 HTML。
-3. **阅读进度防抖记忆 + 自动恢复**：实时记录滚动百分比，开启「启动自动恢复上次阅读」后，即使被系统杀后台，再次打开也会直接回到上次看到的段落。
+| 格式 | 扩展名 | 阅读方式 |
+| --- | --- | --- |
+| HTML | .html、.htm、.xhtml | 保留原始文件，通过 WebView 打开。支持文内锚点和 h1 至 h6 标题 |
+| 纯文本 | .txt | UTF-8，保留换行和空格，按字面显示 HTML 标记 |
+| Markdown | .md、.markdown | UTF-8，支持标题、列表、链接、代码块、表格、任务列表和删除线。开头的一级标题用作书名，内嵌 HTML 按文字展示 |
 
-## Android 17 (API 37) 专项适配
+Markdown 单篇输入上限为 4 MiB，以控制构建语法树时的内存使用。目录按需生成，最多显示 1,500 个标题。书架存储文档的本地阅读副本，不会复制旁边的图片、样式表等文件。原始 HTML 可以运行脚本并请求网络资源，请只打开可信文件。原文件权限失效后仍能阅读已有副本，需要重新选择原文件才能刷新。
 
-- `compileSdk = 37` / `targetSdk = 37`（最低兼容 Android 8.0 / API 26）
-- **大屏 / 折叠屏 / 小窗 / App Bubbles 适配**：不锁定屏幕方向，`resizeableActivity="true"`，并通过 `configChanges` 避免旋转或调整窗口大小时 WebView 重建。
-- **预测性返回手势**：启用 `enableOnBackInvokedCallback="true"` 并采用 Compose `BackHandler` 统一调度返回栈。
-- **Edge-to-Edge 全面屏沉浸**：采用 `enableEdgeToEdge()` 与 `WindowInsetsControllerCompat` 实现流畅的沉浸阅读切换。
-- **零废弃明文流量配置**：全程走 `WebViewAssetLoader` 本地 HTTPS 虚拟域，符合 Android 17 安全默认策略。
+## 存储与升级
 
-## 编译为 APK 的两种方式
+新版首次打开书架会在 SQLite 事务中迁移旧版 library_index.json，保留原文档 ID、镜像路径、置顶、阅读进度与时间。旧索引文件不被改写。设置仍保存在 DataStore。文件内容先写入同目录临时文件，成功后原子替换。批量导入只合并一次索引，滚动停顿后按主键写入进度，退出阅读时刷新书架。
 
-### 方式一：GitHub Actions 云端免费编译（推荐，无需本地装 Android Studio）
-1. 在 GitHub 新建一个仓库（公开或私有均可），把解压后的全部文件推送上去。
-2. 打开仓库的 **Actions** 页面，等待 `Build Android 17 APK` 跑完（约 2 分钟）。
-3. 在运行结果底部的 **Artifacts** 中下载 `HtmlReader-Android17-debug-apk`，解压出 `app-debug.apk` 传到手机安装即可。
+## 构建与测试
 
-### 方式二：Android Studio 本地编译
-1. 安装最新 Android Studio 并在 SDK Manager 中勾选 **Android 17 (API 37)**。
-2. 打开解压后的 `HtmlReader-Android17` 目录，等待 Gradle Sync 自动拉取依赖。
-3. 点击菜单 `Build -> Build Bundle(s) / APK(s) -> Build APK(s)` 即可在 `app/build/outputs/apk/debug/` 生成安装包。
+使用 JDK 17、Gradle 8.13、Android SDK Platform 37 和 Build Tools 35.0.0。在项目根目录运行以下命令。
+
+~~~sh
+gradle testDebugUnitTest assembleDebug
+~~~
+
+调试安装包位于 app/build/outputs/apk/debug/app-debug.apk。Windows 若因中文路径被 Android Gradle 插件拦截，可以将仓库检出到纯英文路径构建。
+
+[GitHub Actions](https://github.com/555332/html-reader/actions/workflows/build-apk.yml) 中的 codex/reader-library 分支只运行测试并上传调试包。选择绿色成功的运行记录，在 Artifacts 中下载 HtmlReader-Android17-debug-apk。仅 main 和 master 的构建会创建 Release。调试签名可能随构建环境变化，覆盖安装需要相同签名。卸载应用会清除本地书架和阅读进度。

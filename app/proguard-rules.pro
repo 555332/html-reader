@@ -1,8 +1,3 @@
-# Keep JS bridge methods exposed to WebView
--keepclassmembers class com.local.htmlreader.ui.ReaderJsBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
 # Keep Kotlinx Serialization models
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
