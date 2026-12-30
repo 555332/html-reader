@@ -33,7 +33,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 从文件管理器 / MT管理器 / 微信 / QQ 直接打开 HTML 文件 -->
+            <!-- 从文件管理器打开本地文档 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -42,9 +42,12 @@
                 <data android:scheme="file" />
                 <data android:mimeType="text/html" />
                 <data android:mimeType="application/xhtml+xml" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
             </intent-filter>
 
-            <!-- 兼容部分文件管理器以扩展名发送 .html / .htm -->
+            <!-- 兼容未提供 MIME 类型的文件管理器 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -52,10 +55,14 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:host="*" />
-                <data android:pathPattern=".*\.html" />
-                <data android:pathPattern=".*\.htm" />
-                <data android:pathPattern=".*\.HTML" />
-                <data android:pathPattern=".*\.HTM" />
+                <data android:pathPattern=".*\\.html" />
+                <data android:pathPattern=".*\\.htm" />
+                <data android:pathPattern=".*\\.HTML" />
+                <data android:pathPattern=".*\\.HTM" />
+                <data android:pathPattern=".*\\.xhtml" />
+                <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\.markdown" />
+                <data android:pathPattern=".*\\.txt" />
             </intent-filter>
         </activity>
     </application>

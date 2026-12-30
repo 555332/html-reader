@@ -6,100 +6,75 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.viewModels
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.local.htmlreader.ui.BookshelfScreen
-import com.local.htmlreader.ui.MainViewModel
-import com.local.htmlreader.ui.ReaderScreen
+import com.local.htmlreader.ui.*
 import com.local.htmlreader.ui.theme.HtmlReaderTheme
 
 class MainActivity : ComponentActivity() {
-
-    private val viewModel: MainViewModel by viewModels()
-
-    private val openHtmlLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importAndOpen(uri)
-        }
-    }
-
-    private val openFolderLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { treeUri ->
-        if (treeUri != null) {
-            viewModel.bindFolder(treeUri)
-        }
-    }
+    private val model: MainViewModel by viewModels()
+    private val openFiles = registerForActivityResult(OpenMultipleDocuments()) { model.importFiles(it) }
+    private val openFolder = registerForActivityResult(OpenDocumentTree()) { uri -> uri?.let(model::syncFolder) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
-            HtmlReaderTheme {
-                val documents by viewModel.documents.collectAsState()
-                val settings by viewModel.settings.collectAsState()
-                val activeDocId by viewModel.activeDocId.collectAsState()
-                val tocItems by viewModel.tocItems.collectAsState()
-                val statusMessage by viewModel.statusMessage.collectAsState()
-                val isSyncing by viewModel.isSyncing.collectAsState()
+            val docs by model.documents.collectAsState()
+            val settings by model.settings.collectAsState()
+            val id by model.activeDocId.collectAsState()
+            val busy by model.isSyncing.collectAsState()
+            val ready by model.initialized.collectAsState()
+            val message by model.statusMessage.collectAsState()
+            val snackbar = remember { SnackbarHostState() }
+            val holder = rememberSaveableStateHolder()
+            val current = remember(docs, id) { id?.let { docs.find { doc -> doc.id == id } } }
 
-                LaunchedEffect(settings.keepScreenOn, activeDocId) {
-                    if (settings.keepScreenOn && activeDocId != null) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
+            LaunchedEffect(settings.keepScreenOn, current != null) {
+                val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (settings.keepScreenOn && current != null) window.addFlags(flag)
+                else window.clearFlags(flag)
+            }
+            LaunchedEffect(message) {
+                message?.let {
+                    snackbar.showSnackbar(it)
+                    model.clearStatusMessage()
                 }
+            }
 
-                val activeDoc = documents.firstOrNull { it.id == activeDocId }
-
-                if (activeDoc != null) {
-                    ReaderScreen(
-                        document = activeDoc,
-                        libraryRoot = viewModel.repository.getLibraryRoot(),
-                        readerSettings = settings,
-                        tocItems = tocItems,
-                        statusMessage = statusMessage,
-                        onClearStatus = viewModel::clearStatusMessage,
-                        onBack = viewModel::closeReader,
-                        onProgressChanged = { ratio -> viewModel.updateProgress(activeDoc.id, ratio) },
-                        onTocExtracted = viewModel::updateToc,
-                        onThemeModeChange = viewModel::setThemeMode,
-                        onTextZoomChange = viewModel::setTextZoom,
-                        onRefreshFromSource = { onDone -> viewModel.refreshActiveDocument(activeDoc.id, onDone) },
-                        onImmersiveChanged = { immersive -> setImmersiveMode(immersive) }
-                    )
-                } else {
-                    BookshelfScreen(
-                        documents = documents,
-                        settings = settings,
-                        isSyncing = isSyncing,
-                        statusMessage = statusMessage,
-                        onClearStatus = viewModel::clearStatusMessage,
-                        onOpenDoc = viewModel::openDocument,
-                        onImportFileClick = {
-                            openHtmlLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
-                        },
-                        onBindFolderClick = {
-                            openFolderLauncher.launch(null)
-                        },
-                        onSyncFolderClick = viewModel::syncBoundFolder,
-                        onTogglePin = viewModel::togglePin,
-                        onDeleteDoc = viewModel::deleteDocument,
-                        onSetAutoResume = viewModel::setAutoResume,
-                        onSetKeepScreenOn = viewModel::setKeepScreenOn
-                    )
+            HtmlReaderTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    when {
+                        !ready -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        current != null -> key(current.id) {
+                            ReaderScreen(current, settings, busy, snackbar, model, ::setImmersive)
+                        }
+                        else -> holder.SaveableStateProvider("shelf") {
+                            BookshelfScreen(
+                                docs, settings, busy, snackbar,
+                                onOpen = model::openDocument,
+                                onImport = { openFiles.launch(arrayOf("text/*", "application/xhtml+xml", "application/octet-stream")) },
+                                onBind = { openFolder.launch(null) },
+                                onSync = { model.syncFolder() },
+                                onPin = model::togglePin,
+                                onDelete = model::deleteDocument,
+                                onResume = model::setAutoResume,
+                                onKeepOn = model::setKeepScreenOn
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -108,25 +83,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        handleIntent(intent)
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { uri ->
-                viewModel.importAndOpen(uri)
-            }
-        }
+    private fun handleIntent(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { model.importFiles(listOf(it)) }
     }
 
-    private fun setImmersiveMode(enabled: Boolean) {
+    private fun setImmersive(enabled: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (enabled) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-        }
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (enabled) controller.hide(WindowInsetsCompat.Type.systemBars())
+        else controller.show(WindowInsetsCompat.Type.systemBars())
     }
 }
