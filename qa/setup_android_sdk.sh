@@ -2,8 +2,10 @@
 set -euo pipefail
 
 : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
-sdkmanager --sdk_root="$ANDROID_HOME" --licenses < <(yes) > /dev/null
-sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;35.0.0'
+manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+if [[ ! -x "$manager" ]]; then manager="$(command -v sdkmanager)"; fi
+"$manager" --sdk_root="$ANDROID_HOME" --licenses < <(yes) > /dev/null
+"$manager" --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;35.0.0'
 
 # AGP 8.10's release lint requires an integer API level in the platform metadata.
 platforms="$ANDROID_HOME/platforms"

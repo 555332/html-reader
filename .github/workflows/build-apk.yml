@@ -91,7 +91,30 @@ jobs:
           python -m pip install -r qa/requirements.txt
           python qa/generate_fixtures.py
       - name: Build Android acceptance packages
-        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
+      - name: Sign and verify release for the maintainer's acceptance run
+        if: github.repository == '555332/html-reader' && github.ref == 'refs/heads/codex/jingyue-2' && github.actor == '555332'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store=$(mktemp "$RUNNER_TEMP/jy-XXXXXX")
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$store"
+          unset ANDROID_KEYSTORE_BASE64
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p build/dist
+          apk=build/dist/JingYue-2.0.0-android.apk
+          "$tools/apksigner" sign --ks "$store" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          unset ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+          python qa/verify_apk.py "$apk" --build-tools "$tools" --cert-sha256 "$ANDROID_CERT_SHA256"
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -111,6 +134,11 @@ jobs:
         with:
           name: android-emulator-acceptance
           path: qa/build/android-acceptance/
+      - uses: actions/upload-artifact@v4
+        if: success() && hashFiles('build/dist/*.apk') != ''
+        with:
+          name: android-device-verified
+          path: build/dist/*.apk
 
   android-candidate:
     if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
