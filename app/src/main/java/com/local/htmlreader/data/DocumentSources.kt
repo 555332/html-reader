@@ -26,7 +26,7 @@ internal fun ContentResolver.source(uri: Uri): Source {
     }.getOrNull() else null
     val name = provided?.takeIf(String::isNotBlank) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "未命名"
     val format = DocumentFormat.detect(name) ?: DocumentFormat.detect(name, getType(uri))
-    return Source(uri, name, requireNotNull(format) { "仅支持 HTML、TXT 和 Markdown" })
+    return Source(uri, name, requireNotNull(format) { "暂不支持此文件类型" })
 }
 
 // Fetch all metadata in one query per directory, including for unchanged files.

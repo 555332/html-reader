@@ -1,35 +1,36 @@
-# 静阅
+# 静阅 2.0
 
-Android 本地阅读器，支持 Android 8.0 及以上，目标版本 Android 17（API 37）。通过系统文件选择器导入文档，也可以绑定一个常用文件夹。
+Windows 10/11 x64 和 Android 8.0 以上的离线阅读器。两端都将文件复制到私有书架，保留原件。多选导入后合并写入一次索引。点击「继续阅读」回到最近一篇，其他文档可搜索、置顶或移除。移除会删除书架副本和阅读进度。
 
-## 使用
+| 文档 | 阅读方式 |
+| --- | --- |
+| HTML、XHTML | 离线页面，外部资源不随文件导入。Windows 过滤脚本和外部样式 |
+| TXT、Markdown | UTF-8。支持 Markdown 表格、任务列表、删除线。Markdown 输入上限 4 MiB |
+| PDF | 逐页加载、翻页、跳页、缩放、恢复页码和缩放。可查找文字所在页，扫描件无 OCR |
+| 无 DRM 的 EPUB | 章节目录、嵌入图片和章节内进度。按书脊顺序阅读，章间导航使用目录 |
+| DOCX | 段落、表格和常见内嵌图片 |
+| XLSX | 按工作表预览，显示单元格原始值与已缓存的计算结果。日期可能显示为序号 |
+| PPTX | 按幻灯片预览内容，文字、表格与图片按顺序重排 |
 
-- 点击「导入文件」可多选。单篇会直接打开，多篇会加入书架。还可以从文件管理器选择「静阅」打开。
-- 点击右上角的设置图标绑定或更换文件夹。同步会扫描根目录及其下三层子目录。已知修改时间、大小和名称均未变化时会跳过文件。
-- 在书架搜索标题或文件名，按最近阅读、最近导入或标题排序。每篇右侧的菜单可以置顶或移出书架。移除只删除应用内副本和进度，再次同步可能重新导入原文件。
-- 阅读时可查找文字、拖动进度、查看目录、切换原色／纸张／夜间模式和调整字号。全屏时点击右下角按钮或使用系统返回键退出。
-- 设置中可关闭「启动时继续上次阅读」或开启「阅读时保持屏幕常亮」。
+Office 为只读内容预览，复杂排版、字体、图表、公式重算、动画和宏不在支持范围内。大文本按段读取，跨段的样式可能丢失。压缩文档有解压及单段资源限制，超大章节、加密文档可能无法打开。
 
-| 格式 | 扩展名 | 阅读方式 |
-| --- | --- | --- |
-| HTML | .html、.htm、.xhtml | 保留原始文件，通过 WebView 打开。支持文内锚点和 h1 至 h6 标题 |
-| 纯文本 | .txt | UTF-8，保留换行和空格，按字面显示 HTML 标记 |
-| Markdown | .md、.markdown | UTF-8，支持标题、列表、链接、代码块、表格、任务列表和删除线。开头的一级标题用作书名，内嵌 HTML 按文字展示 |
+## Windows
 
-Markdown 单篇输入上限为 4 MiB，以控制构建语法树时的内存使用。目录按需生成，最多显示 1,500 个标题。书架存储文档的本地阅读副本，不会复制旁边的图片、样式表等文件。原始 HTML 可以运行脚本并请求网络资源，请只打开可信文件。原文件权限失效后仍能阅读已有副本，需要重新选择原文件才能刷新。
+双击 `JingYue-2.0.0-x64.exe` 安装，内含 Java 运行时。安装器尚无 Authenticode 代码签名。安装标识固定为 `{9F2FB22D-AD0B-4F02-B9D4-482B27EB0E7E}`，书架在 `%LOCALAPPDATA%\JingYue\library`。支持拖入文件和 Ctrl+O 多选。Ctrl+F 查找，Ctrl+G 跳到 PDF 指定页，Ctrl+滚轮缩放，Ctrl+L 返回书架。
 
-## 存储与升级
+## Android 升级
 
-新版首次打开书架会在 SQLite 事务中迁移旧版 library_index.json，保留原文档 ID、镜像路径、置顶、阅读进度与时间。旧索引文件不被改写。设置仍保存在 DataStore。文件内容先写入同目录临时文件，成功后原子替换。批量导入只合并一次索引，滚动停顿后按主键写入进度，退出阅读时刷新书架。
+包名 `com.local.htmlreader`，versionCode 3。相同签名的旧安装覆盖升级时，程序在 SQLite 事务中迁移旧版 JSON 或 SQLite v1 书架，保留文档、置顶、时间和进度。
+
+**从公开的 v1.1.13 升级前先备份。** 该版使用一次性调试证书（SHA-256 为 `c41f912de7c03624b51b0c5878379bfb71829acbc02260855487cf834e22e648`），无法直接覆盖。2.0 的发行证书 SHA-256 为 `b409906babad6dde8c6a0fbb319c8932f40c3fff85eec61e347cc7d5d3fb48db`。
+
+1. 保留旧应用和原始文件。若需保留旧书架，可在可信电脑上安装 Python 3 和 Android Platform Tools，手机开启 USB 调试，仅授权该电脑。关闭旧版后，在仓库根目录运行 `python tools/export_legacy.py`。该工具仅适用于允许 adb run-as 的旧调试版。
+2. 确认工具已校验全部文档，另存备份并检查 ZIP 内的书籍和索引。若导出失败或数量有误，请保留旧应用。备份含有可读文档，请妥善保管。
+3. 确认备份和原件完好后，将 `jingyue-backup.zip` 复制到手机的下载目录。卸载旧版会清除应用内全部数据。安装新 APK 后，打开「书架设置 → 恢复旧版书架」选择备份。文件夹授权和设置需要重新配置，旧副本不能直接刷新。用完可关闭 USB 调试。
+4. 若无需保留进度，可在确认原件齐全后卸载旧版、安装新版并重新导入。
 
 ## 构建与测试
 
-使用 JDK 17、Gradle 8.13、Android SDK Platform 37 和 Build Tools 35.0.0。在项目根目录运行以下命令。
+参考[构建、样例和性能记录](qa/README.md)及[模拟器验收](app/src/androidTest/README.md)。共享导入与预览在 `shared/`，Android 使用 Compose、WebView 和 PdfRenderer，Windows 使用 JavaFX、PDFBox 与 Inno Setup。
 
-~~~sh
-gradle testDebugUnitTest assembleDebug
-~~~
-
-调试安装包位于 app/build/outputs/apk/debug/app-debug.apk。Windows 若因中文路径被 Android Gradle 插件拦截，可以将仓库检出到纯英文路径构建。
-
-[GitHub Actions](https://github.com/555332/html-reader/actions/workflows/build-apk.yml) 中的 codex/reader-library 分支只运行测试并上传调试包。选择绿色成功的运行记录，在 Artifacts 中下载 HtmlReader-Android17-debug-apk。仅 main 和 master 的构建会创建 Release。调试签名可能随构建环境变化，覆盖安装需要相同签名。卸载应用会清除本地书架和阅读进度。
+发行工作流从仓库 Secrets 读取 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`，校验仓库变量 `ANDROID_CERT_SHA256`。维护者可用 `tools/android-signing.ps1 -Action Fingerprint` 检查已备份的本机发行身份。请保留原密钥并做好独立加密备份，切勿重新生成覆盖。

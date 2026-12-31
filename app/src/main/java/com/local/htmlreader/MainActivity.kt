@@ -1,5 +1,6 @@
 package com.local.htmlreader
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -7,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
@@ -24,6 +26,7 @@ import com.local.htmlreader.ui.theme.HtmlReaderTheme
 class MainActivity : ComponentActivity() {
     private val model: MainViewModel by viewModels()
     private val openFiles = registerForActivityResult(OpenMultipleDocuments()) { model.importFiles(it) }
+    private val backup = registerForActivityResult(OpenDocument()) { uri -> uri?.let(model::restoreShelf) }
     private val openFolder = registerForActivityResult(OpenDocumentTree()) { uri -> uri?.let(model::syncFolder) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,8 +68,9 @@ class MainActivity : ComponentActivity() {
                             BookshelfScreen(
                                 docs, settings, busy, snackbar,
                                 onOpen = model::openDocument,
-                                onImport = { openFiles.launch(arrayOf("text/*", "application/xhtml+xml", "application/octet-stream")) },
+                                onImport = { openFiles.launch(documentMimeTypes) },
                                 onBind = { openFolder.launch(null) },
+                                onRestore = { backup.launch(arrayOf("*/*")) },
                                 onSync = { model.syncFolder() },
                                 onPin = model::togglePin,
                                 onDelete = model::deleteDocument,
@@ -87,7 +91,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { model.importFiles(listOf(it)) }
+        if (intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT || uri.scheme == ContentResolver.SCHEME_FILE) {
+            model.importFiles(listOf(uri))
+        }
     }
 
     private fun setReaderFullscreen(enabled: Boolean) {
@@ -95,5 +103,18 @@ class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (enabled) controller.hide(WindowInsetsCompat.Type.systemBars())
         else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private companion object {
+        val documentMimeTypes = arrayOf(
+            "text/*",
+            "application/xhtml+xml",
+            "application/pdf",
+            "application/epub+zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/octet-stream"
+        )
     }
 }

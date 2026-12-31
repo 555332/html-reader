@@ -1,0 +1,123 @@
+.root {
+    -fx-font-family: "Microsoft YaHei UI";
+    -fx-font-size: 13px;
+    -fx-base: #fafbf7;
+    -fx-background: #f3f5ef;
+    -fx-background-color: #f3f5ef;
+    -fx-control-inner-background: #fbfcf8;
+    -fx-accent: #397b68;
+    -fx-focus-color: #397b68;
+    -fx-faint-focus-color: #397b681c;
+    -fx-text-fill: #263f35;
+}
+
+.label { -fx-text-fill: #263f35; }
+.muted { -fx-text-fill: #607167; -fx-font-size: 12px; }
+.topbar {
+    -fx-background-color: #fbfcf8;
+    -fx-border-color: transparent transparent #d9e1d8 transparent;
+    -fx-padding: 12 24;
+    -fx-min-height: 62;
+}
+.brand { -fx-font-size: 21px; -fx-font-weight: bold; }
+.shelf-content { -fx-padding: 24 29 16; }
+.resume {
+    -fx-background-color: linear-gradient(to right, #20594c, #316c5a);
+    -fx-background-radius: 15;
+    -fx-padding: 22 26;
+    -fx-min-height: 119;
+}
+.resume-label { -fx-text-fill: #b6d9c4; -fx-font-size: 12px; }
+.resume-title { -fx-text-fill: #fffced; -fx-font-size: 25px; -fx-font-weight: bold; }
+.resume-meta { -fx-text-fill: #e0efe4; }
+.resume-action, .primary, .quiet, .row-menu {
+    -fx-cursor: hand;
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-padding: 7 12;
+    -fx-min-height: 33;
+}
+.primary {
+    -fx-background-color: #20594c;
+    -fx-text-fill: #fffced;
+    -fx-font-weight: bold;
+}
+.primary:hover { -fx-background-color: #316c5a; }
+.resume-action {
+    -fx-background-color: #fffced;
+    -fx-text-fill: #20594c;
+    -fx-font-weight: bold;
+    -fx-padding: 9 15;
+}
+.resume-action:hover { -fx-background-color: #e3eddf; }
+.quiet, .row-menu {
+    -fx-border-color: #d4ded2;
+    -fx-background-color: #fbfcf8;
+    -fx-text-fill: #315649;
+}
+.quiet:hover, .row-menu:hover { -fx-background-color: #e5eee5; }
+.button:focused, .menu-button:focused { -fx-border-color: #52917d; }
+.button:disabled { -fx-opacity: 0.52; }
+.row-menu { -fx-padding: 0; }
+.row-menu > .arrow-button { -fx-padding: 0 5 0 0; }
+.row-menu > .arrow-button > .arrow { -fx-padding: 0; -fx-background-color: transparent; }
+.row-menu > .label { -fx-padding: 4 5 5 10; -fx-font-size: 17px; }
+.text-field, .combo-box {
+    -fx-background-color: #fbfcf8;
+    -fx-background-radius: 7;
+    -fx-border-color: #d4ded2;
+    -fx-border-radius: 7;
+    -fx-padding: 6 9;
+    -fx-prompt-text-fill: #6b7a71;
+    -fx-text-fill: #263f35;
+}
+.text-field:focused, .combo-box:focused { -fx-border-color: #52917d; }
+.section-title { -fx-font-size: 19px; -fx-font-weight: bold; }
+.list-view {
+    -fx-background-color: #fbfcf8;
+    -fx-background-radius: 10;
+    -fx-border-color: #dbe4da;
+    -fx-border-radius: 10;
+    -fx-padding: 4;
+}
+.list-cell {
+    -fx-background-color: #fbfcf8;
+    -fx-border-color: transparent transparent #e8ede4 transparent;
+    -fx-border-insets: 0 7 0 7;
+}
+.list-cell:filled:hover { -fx-background-color: #f0f5ee; }
+.list-cell:filled:selected { -fx-background-color: #e5efe6; }
+.list-cell:empty { -fx-border-color: transparent; }
+.book-title { -fx-font-size: 15px; -fx-font-weight: bold; }
+.format-badge {
+    -fx-background-color: #e3efe5;
+    -fx-background-radius: 8;
+    -fx-min-width: 52;
+    -fx-pref-height: 37;
+    -fx-alignment: center;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #315c4d;
+}
+.format-pdf, .format-pptx { -fx-background-color: #f5e6dc; -fx-text-fill: #884d35; }
+.format-epub { -fx-background-color: #ede6f2; -fx-text-fill: #654775; }
+.format-docx { -fx-background-color: #e1eaf3; -fx-text-fill: #3b5875; }
+.pin-label { -fx-font-size: 11px; -fx-text-fill: #407963; }
+.empty { -fx-text-fill: #607167; }
+.reader-title { -fx-font-size: 16px; -fx-font-weight: bold; }
+.reader-footer, .search-row {
+    -fx-background-color: #fbfcf8;
+    -fx-padding: 8 15;
+}
+.reader-footer { -fx-border-color: #d9e1d8 transparent transparent; }
+.search-row { -fx-border-color: transparent transparent #d9e1d8; }
+.reader-footer .combo-box { -fx-padding: 0; }
+.reader-footer .text-field { -fx-alignment: center-right; }
+.pdf-scroll, .pdf-scroll > .viewport { -fx-background-color: #e5ebe4; }
+.notice {
+    -fx-background-color: #f7eadc;
+    -fx-padding: 11 16;
+    -fx-background-radius: 8;
+    -fx-text-fill: #674d39;
+}

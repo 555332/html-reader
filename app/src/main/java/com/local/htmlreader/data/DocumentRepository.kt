@@ -13,13 +13,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.zip.ZipFile
+import kotlinx.serialization.json.Json
 import java.nio.charset.CharacterCodingException
-import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
 private val Context.readerDataStore by preferencesDataStore(name = "reader_settings")
-
-data class ImportResult(val updated: List<HtmlDocument>, val failed: Int, val error: String?)
 
 class DocumentRepository(private val context: Context) {
     val libraryRoot = File(context.filesDir, "library")
@@ -64,7 +63,9 @@ class DocumentRepository(private val context: Context) {
     }
 
     suspend fun loadIndex() = locked {
-        val loaded = index.read().filter { File(libraryRoot, it.sandboxRelPath).isFile }
+        val loaded = index.read().filter { doc ->
+            runCatching { mirrorFile(libraryRoot, doc.sandboxRelPath).isFile }.getOrDefault(false)
+        }
         records.clear()
         loaded.associateByTo(records) { it.id }
         publish()
@@ -90,6 +91,52 @@ class DocumentRepository(private val context: Context) {
         import(files.distinctBy { it.uri }, sync = true) { it }
     }
 
+    // v1.1 CI builds used disposable debug certificates. Import only the offline
+    // copies and reading metadata, never URI grants, preferences or a foreign DB.
+    suspend fun restoreShelf(uri: Uri) = locked {
+        val backup = File.createTempFile("shelf", ".zip", context.cacheDir)
+        val created = mutableListOf<File>()
+        try {
+            checkNotNull(resolver.openInputStream(uri)).use { source ->
+                backup.outputStream().use { source.copyTo(it) }
+            }
+            val restored = ZipFile(backup).use { zip ->
+                val manifest = requireNotNull(zip.getEntry("jingyue-v1.json")) { "请选择静阅旧版书架备份" }
+                require(manifest.size in 1..8_388_608L)
+                val docs = zip.getInputStream(manifest).bufferedReader().use {
+                    Json { ignoreUnknownKeys = true }.decodeFromString<List<HtmlDocument>>(it.readText())
+                }
+                require(docs.size <= 10000 && docs.map { it.id }.distinct().size == docs.size)
+                var total = 0L
+                docs.mapIndexedNotNull { i, doc ->
+                    coroutineContext.ensureActive()
+                    require(doc.id.matches(Regex("[a-zA-Z0-9_-]{1,100}")))
+                    if (doc.id in records) return@mapIndexedNotNull null
+                    require(doc.format in setOf(DocumentFormat.HTML, DocumentFormat.MARKDOWN, DocumentFormat.TEXT))
+                    val entry = requireNotNull(zip.getEntry("books/$i.html"))
+                    require(entry.size in 0..536870912L)
+                    total += entry.size
+                    require(total <= 4L * 1024 * 1024 * 1024)
+                    val path = "${doc.id}/index.html"
+                    val file = mirrorFile(libraryRoot, path)
+                    require(!file.exists())
+                    created += file
+                    zip.getInputStream(entry).use { DocumentConverter.save(it, file, DocumentFormat.HTML) }
+                    require(file.length() == entry.size)
+                    val ratio = doc.scrollProgress.coerceIn(0f, 1f)
+                    doc.copy(sandboxRelPath = path, sourceUri = null, sourceModified = 0,
+                        scrollProgress = ratio, position = ReadingPosition(offset = ratio))
+                }
+            }
+            if (restored.isNotEmpty()) save(restored)
+            created.clear()
+            restored.size
+        } finally {
+            backup.delete()
+            created.forEach { it.delete() }
+        }
+    }
+
     private suspend fun <T> import(
         files: List<T>, sync: Boolean, resolve: (T) -> Source
     ): ImportResult {
@@ -104,20 +151,9 @@ class DocumentRepository(private val context: Context) {
                 val uri = source.uri.toString()
                 val old = byUri[uri]
                 if (sync && old != null && source.matches(old) && File(libraryRoot, old.sandboxRelPath).isFile) continue
-                val id = old?.id ?: UUID.randomUUID().toString()
-                val path = old?.sandboxRelPath ?: "$id/index.html"
-                val file = File(libraryRoot, path)
-                val mirror = checkNotNull(resolver.openInputStream(source.uri)) { "无法读取文件" }.use {
-                    DocumentConverter.save(it, file, source.format)
+                updates += checkNotNull(resolver.openInputStream(source.uri)) { "无法读取文件" }.use {
+                    importDocument(libraryRoot, uri, source.name, source.format, source.modified, old, it)
                 }
-                val now = System.currentTimeMillis()
-                updates += HtmlDocument(
-                    id = id, sourceUri = uri, fileName = source.name, sandboxRelPath = path,
-                    title = mirror.title ?: source.name.substringBeforeLast('.').ifBlank { source.name },
-                    format = source.format, fileSizeBytes = mirror.bytes, sourceModified = source.modified,
-                    scrollProgress = old?.scrollProgress ?: 0f, isPinned = old?.isPinned ?: false,
-                    addedAt = old?.addedAt ?: now, lastOpenedAt = old?.lastOpenedAt ?: 0L
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -152,8 +188,18 @@ class DocumentRepository(private val context: Context) {
             val value = ratio.coerceIn(0f, 1f)
             if (doc.scrollProgress != value) {
                 index.progress(id, value)
-                records[id] = doc.copy(scrollProgress = value)
+                records[id] = doc.copy(scrollProgress = value, position = ReadingPosition(offset = value))
             }
+        }
+        if (leaving) publish()
+    }
+
+    suspend fun updatePosition(id: String, position: ReadingPosition, leaving: Boolean) = locked {
+        val doc = records[id] ?: return@locked
+        val next = doc.withPosition(position)
+        if (next != doc) {
+            index.progress(id, next.scrollProgress, next.position)
+            records[id] = next
         }
         if (leaving) publish()
     }
@@ -168,7 +214,7 @@ class DocumentRepository(private val context: Context) {
         index.delete(id)
         records.remove(id)
         publish()
-        val file = File(libraryRoot, doc.sandboxRelPath)
+        val file = mirrorFile(libraryRoot, doc.sandboxRelPath)
         file.delete()
         file.parentFile?.delete()
         context.readerDataStore.edit { if (it[KEY_LAST_DOC_ID] == id) it.remove(KEY_LAST_DOC_ID) }

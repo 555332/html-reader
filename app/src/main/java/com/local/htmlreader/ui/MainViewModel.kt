@@ -66,6 +66,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeReader() { active.value = null }
 
+    fun restoreShelf(uri: Uri) = perform(showBusy = true) {
+        val count = repository.restoreShelf(uri)
+        message.value = "已恢复 $count 篇文档，已存在的条目会跳过"
+    }
+
     fun importFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
         resume = false
@@ -105,6 +110,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateProgress(id: String, ratio: Float, leaving: Boolean) =
         perform { repository.updateProgress(id, ratio, leaving) }
+
+    fun updatePosition(id: String, position: ReadingPosition, leaving: Boolean) =
+        perform { repository.updatePosition(id, position, leaving) }
 
     fun togglePin(id: String) = perform { repository.togglePin(id) }
     fun deleteDocument(id: String) = perform {

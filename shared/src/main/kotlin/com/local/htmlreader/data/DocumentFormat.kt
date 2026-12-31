@@ -17,17 +17,27 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 enum class DocumentFormat(val label: String, vararg val extensions: String) {
     HTML("HTML", "html", "htm", "xhtml"),
     TEXT("TXT", "txt"),
-    MARKDOWN("MD", "md", "markdown");
+    MARKDOWN("MD", "md", "markdown"),
+    PDF("PDF", "pdf"),
+    EPUB("EPUB", "epub"),
+    DOCX("DOCX", "docx"),
+    XLSX("XLSX", "xlsx"),
+    PPTX("PPTX", "pptx");
 
     companion object {
         fun detect(name: String, mime: String? = null): DocumentFormat? {
             val extension = name.substringAfterLast('.', "").lowercase()
             entries.firstOrNull { extension in it.extensions }?.let { return it }
             if (extension.isNotEmpty()) return null
-            return when (mime) {
+            return when (mime?.substringBefore(';')?.trim()?.lowercase()) {
                 "text/html", "application/xhtml+xml" -> HTML
                 "text/plain" -> TEXT
                 "text/markdown", "text/x-markdown" -> MARKDOWN
+                "application/pdf" -> PDF
+                "application/epub+zip" -> EPUB
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> DOCX
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> XLSX
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> PPTX
                 else -> null
             }
         }
@@ -48,7 +58,8 @@ internal object DocumentConverter {
     }
     private val plain by lazy { TextContentRenderer.builder().build() }
     private const val MAX_MARKDOWN = 4 * 1024 * 1024
-    private const val HEADER = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
+    internal const val HEADER = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <style>
         body{margin:auto;max-width:42em;padding:1.2em 1.3em 4em;color:#253730;background:#fffefa;
@@ -71,7 +82,26 @@ internal object DocumentConverter {
             val result = input.buffered(64 * 1024).let { source ->
                 when (format) {
                     DocumentFormat.HTML -> saveHtml(source, temp)
-                    else -> saveText(source, temp, format)
+                    DocumentFormat.TEXT, DocumentFormat.MARKDOWN -> saveText(source, temp, format)
+                    else -> {
+                        val bytes = temp.outputStream().use { source.copyTo(it, 64 * 1024) }
+                        if (format == DocumentFormat.PDF) {
+                            val head = ByteArray(1024)
+                            val length = temp.inputStream().use { it.read(head) }
+                            require(length >= 8 && String(head, 0, length, Charsets.ISO_8859_1).contains("%PDF-")) {
+                                "PDF 文件头无效"
+                            }
+                            java.io.RandomAccessFile(temp, "r").use { file ->
+                                val end = ByteArray(minOf(bytes, 4096L).toInt())
+                                file.seek(bytes - end.size)
+                                file.readFully(end)
+                                require("%%EOF" in String(end, Charsets.ISO_8859_1)) { "PDF 文件不完整" }
+                            }
+                            Mirror(null, bytes)
+                        } else {
+                            PreviewBook.open(temp, format).use { Mirror(it.title, bytes) }
+                        }
+                    }
                 }
             }
             Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE)

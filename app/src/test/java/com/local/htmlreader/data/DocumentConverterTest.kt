@@ -16,7 +16,8 @@ class DocumentConverterTest {
         assertEquals(DocumentFormat.MARKDOWN, DocumentFormat.detect("demo.Md", "text/plain"))
         assertEquals(DocumentFormat.TEXT, DocumentFormat.detect("笔记", "text/plain"))
         assertNull(DocumentFormat.detect("data.zip", "text/plain"))
-        assertNull(DocumentFormat.detect("file.pdf"))
+        assertEquals(DocumentFormat.PDF, DocumentFormat.detect("file.pdf"))
+        assertNull(DocumentFormat.detect("file.doc"))
     }
 
     @Test fun htmlIsByteIdenticalAndStreamed() {
