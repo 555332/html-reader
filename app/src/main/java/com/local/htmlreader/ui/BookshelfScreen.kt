@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.local.htmlreader.R
@@ -38,6 +39,7 @@ private val dateFormat = DateTimeFormatter.ofPattern("MM月dd日")
 fun BookshelfScreen(
     documents: List<HtmlDocument>, settings: ReaderSettings, busy: Boolean, snackbar: SnackbarHostState,
     onOpen: (String) -> Unit, onImport: () -> Unit, onBind: () -> Unit, onSync: () -> Unit,
+    onRestore: () -> Unit,
     onPin: (String) -> Unit, onDelete: (String) -> Unit, onResume: (Boolean) -> Unit, onKeepOn: (Boolean) -> Unit
 ) {
     var search by rememberSaveable { mutableStateOf(false) }
@@ -145,6 +147,7 @@ fun BookshelfScreen(
     if (settingsOpen) ModalBottomSheet(onDismissRequest = { settingsOpen = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Text("书架设置", style = MaterialTheme.typography.titleLarge)
+            TextButton({ settingsOpen = false; onRestore() }, enabled = !busy) { Text("恢复旧版书架") }
             TextButton({ settingsOpen = false; onBind() }, enabled = !busy) {
                 Icon(ReaderIcons.folder, null)
                 Text(if (settings.boundFolderUri == null) "绑定文件夹" else "更换绑定文件夹", Modifier.padding(start = 8.dp))
@@ -152,7 +155,8 @@ fun BookshelfScreen(
             HorizontalDivider()
             SwitchRow("启动时继续上次阅读", settings.autoResumeLast, onResume)
             SwitchRow("阅读时保持屏幕常亮", settings.keepScreenOn, onKeepOn)
-            Text("支持 HTML、TXT 和 Markdown，可一次选择多个文件。", style = MaterialTheme.typography.bodySmall,
+            Text("支持 HTML、TXT、Markdown、PDF、EPUB、DOCX、XLSX、PPTX，可一次导入多个文件。",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
         }
     }
@@ -187,7 +191,8 @@ private fun EmptyLibrary(busy: Boolean, onImport: () -> Unit, onBind: () -> Unit
         Lake(Modifier.widthIn(max = 316.dp).fillMaxWidth().aspectRatio(1.6f))
         Spacer(Modifier.height(22.dp))
         Text("从第一篇开始", style = MaterialTheme.typography.headlineSmall)
-        Text("HTML  ·  TXT  ·  Markdown", Modifier.padding(top = 10.dp),
+        Text("HTML · TXT · Markdown · PDF · EPUB\nDOCX · XLSX · PPTX", Modifier.padding(top = 10.dp),
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onImport, Modifier.padding(top = 30.dp).heightIn(min = 50.dp).widthIn(min = 188.dp), enabled = !busy) {
             Icon(Icons.Default.Add, null)
@@ -257,7 +262,7 @@ private fun DocumentRow(doc: HtmlDocument, open: () -> Unit, pin: () -> Unit, re
     val meta = remember(doc) {
         val date = Instant.ofEpochMilli(doc.lastOpenedAt.takeIf { it > 0 } ?: doc.addedAt)
             .atZone(ZoneId.systemDefault()).format(dateFormat)
-        val state = if (doc.scrollProgress == 0f) "未读" else "已读 ${doc.percent}"
+        val state = if (doc.lastOpenedAt == 0L && doc.scrollProgress == 0f) "未读" else "已读 ${doc.percent}"
         "$state  ·  ${Formatter.formatShortFileSize(context, doc.fileSizeBytes)}  ·  $date"
     }
     Column {

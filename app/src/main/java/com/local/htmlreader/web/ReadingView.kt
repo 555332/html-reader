@@ -5,12 +5,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.MotionEvent
 import android.webkit.*
-import androidx.webkit.WebViewAssetLoader
+import com.local.htmlreader.data.DocumentFormat
 import com.local.htmlreader.data.HtmlDocument
 import com.local.htmlreader.data.ReaderSettings
 import com.local.htmlreader.data.TocItem
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 internal class ReadingView(
@@ -18,16 +20,16 @@ internal class ReadingView(
     root: File,
     doc: HtmlDocument,
     initial: ReaderSettings,
+    initialOffset: Float = doc.scrollProgress,
+    private val html: ByteArray? = null,
     private val report: (Float) -> Unit,
     private val persist: (Float, Boolean) -> Unit
 ) : WebView(context) {
     private val page = "https://appassets.androidplatform.net/library/${doc.sandboxRelPath}"
-    private val loader = WebViewAssetLoader.Builder().addPathHandler(
-        "/library/${doc.sandboxRelPath.substringBeforeLast('/')}/",
-        WebViewAssetLoader.InternalStoragePathHandler(context, File(root, doc.sandboxRelPath).parentFile!!)
-    ).build()
+    private val source = File(root, doc.sandboxRelPath)
+    private val encoding = if (html != null || doc.format != DocumentFormat.HTML) "UTF-8" else null
     private var theme = initial.themeMode
-    private var progress = doc.scrollProgress
+    private var progress = initialOffset
     private var reading = false
     private var restoring = false
     private var released = false
@@ -43,18 +45,35 @@ internal class ReadingView(
     init {
         settings.apply {
             javaScriptEnabled = true
-            domStorageEnabled = true
+            domStorageEnabled = false
             builtInZoomControls = true
             displayZoomControls = false
             loadWithOverviewMode = true
             useWideViewPort = true
             allowFileAccess = false
             allowContentAccess = false
+            blockNetworkLoads = true
+            cacheMode = WebSettings.LOAD_NO_CACHE
             textZoom = initial.textZoom
         }
         webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                loader.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                if (request.isForMainFrame && request.method == "GET" && request.url.toString().substringBefore('#') == page) {
+                    try {
+                        val stream = html?.let(::ByteArrayInputStream) ?: source.inputStream()
+                        return WebResourceResponse("text/html", encoding, 200, "OK", mapOf(
+                            "Cache-Control" to "no-store",
+                            "Content-Security-Policy" to "default-src 'none'; script-src 'unsafe-inline' data: blob:; " +
+                                "style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; " +
+                                "media-src data: blob:; form-action 'none'; base-uri 'none'"
+                        ), stream)
+                    } catch (_: IOException) {
+                        return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(),
+                            ByteArrayInputStream("本地副本不可用".toByteArray(Charsets.UTF_8)))
+                    }
+                }
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val target = request.url
@@ -64,7 +83,7 @@ internal class ReadingView(
                     evaluateJavascript(ReaderScripts.anchor(target.fragment.orEmpty()), null)
                     return true
                 }
-                return target.scheme != "https" && target.scheme != "http"
+                return true
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {

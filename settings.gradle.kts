@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HtmlReader"
-include(":app")
+include(":app", ":desktop")

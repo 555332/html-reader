@@ -1,71 +1,199 @@
-name: Build Android 17 APK
+name: JingYue builds
 
 on:
   push:
-    branches: [ main, master, codex/reader-library ]
+    branches: [main, master, 'codex/**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  JINGYUE_QA_FIXTURES: ${{ github.workspace }}/qa/build/fixtures
+
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
-
-      - name: Accept Android SDK Licenses
-        run: |
-          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-
-      - name: Run unit tests and build Debug APK
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
-
-      - name: Report test results and index benchmark
+      - name: Install Android platform and build tools
+        run: bash qa/setup_android_sdk.sh
+      - name: Generate document fixtures
+        run: |
+          python -m pip install -r qa/requirements.txt
+          python qa/generate_fixtures.py --large-pages 0
+      - name: Test and build Android
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Upload Android test reports
         if: always()
-        run: grep -hE '(<testsuite |index-benchmark|html-benchmark)' app/build/test-results/testDebugUnitTest/TEST-*.xml || true
-
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/HtmlReader-Android17-v1.1.${{ github.run_number }}.apk
-
-      - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HtmlReader-Android17-debug-apk
-          path: app/build/outputs/apk/debug/HtmlReader-Android17-v1.1.${{ github.run_number }}.apk
+          name: android-test-results
+          path: app/build/test-results/testDebugUnitTest/
 
-  release:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  windows:
+    runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          name: HtmlReader-Android17-debug-apk
-      - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: 静阅 v1.1.${{ github.run_number }}
-          make_latest: true
-          generate_release_notes: false
-          body: |
-            Android 17 (API 37) 原生 HTML、TXT 和 Markdown 阅读器。
-            直接点击下方 `.apk` 文件即可下载安装。
-          files: HtmlReader-Android17-v1.1.${{ github.run_number }}.apk
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Generate document fixtures
+        run: |
+          python -m pip install -r qa/requirements.txt
+          python qa/generate_fixtures.py --large-pages 0
+      - name: Test and build Windows
+        run: gradle :desktop:test :desktop:installDist --stacktrace
+      - name: Upload Windows test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-results
+          path: desktop/build/test-results/test/
+
+  android-acceptance:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android platform and build tools
+        run: bash qa/setup_android_sdk.sh
+      - name: Generate full document fixtures
+        run: |
+          python -m pip install -r qa/requirements.txt
+          python qa/generate_fixtures.py
+      - name: Build Android acceptance packages
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android reader acceptance on API 33
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: '33'
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash qa/run_android_acceptance.sh
+      - name: Upload emulator acceptance logs and failure screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-acceptance
+          path: qa/build/android-acceptance/
+
+  android-candidate:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android platform and build tools
+        run: bash qa/setup_android_sdk.sh
+      - name: Build signed Android candidate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
+          : "${ANDROID_KEY_ALIAS:?Missing Android key alias}"
+          : "${ANDROID_KEY_PASSWORD:?Missing Android key password}"
+          umask 077
+          ANDROID_KEYSTORE_PATH=$(mktemp "$RUNNER_TEMP/jingyue-signing-XXXXXX")
+          export ANDROID_KEYSTORE_PATH
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          gradle --no-daemon :app:assembleRelease --stacktrace
+      - name: Verify Android candidate
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          mkdir -p build/dist
+          cp app/build/outputs/apk/release/app-release.apk build/dist/JingYue-2.0.0-android.apk
+          python qa/verify_apk.py build/dist/JingYue-2.0.0-android.apk --build-tools "$ANDROID_HOME/build-tools/35.0.0" --cert-sha256 "$ANDROID_CERT_SHA256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JingYue-2.0.0-android-candidate
+          path: build/dist/JingYue-2.0.0-android.apk*
+          if-no-files-found: error
+
+  windows-candidate:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    needs: [android, windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inno = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+            ForEach-Object { Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+          if (-not $inno) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          $gradle = (Get-Command gradle.bat -ErrorAction Stop).Source
+          ./desktop/package.ps1 -Gradle $gradle -Jdk $env:JAVA_HOME
+      - name: Verify installer and report SHA-256
+        shell: pwsh
+        run: ./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.0.0-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JingYue-2.0.0-windows-x64-candidate
+          path: build/dist/JingYue-2.0.0-x64.exe*
+          if-no-files-found: error

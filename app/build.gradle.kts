@@ -13,16 +13,29 @@ android {
         applicationId = "com.local.htmlreader"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "2.0.0"
+        testInstrumentationRunner = "com.local.htmlreader.AcceptanceInstrumentation"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
+    sourceSets["androidTest"].assets.srcDir(layout.buildDirectory.dir("generated/acceptanceAssets"))
+    val releaseStore = System.getenv("ANDROID_KEYSTORE_PATH")
+    if (!releaseStore.isNullOrBlank()) {
+        signingConfigs.create("production") {
+            storeFile = file(releaseStore)
+            storePassword = requireNotNull(System.getenv("ANDROID_KEYSTORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("ANDROID_KEY_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("ANDROID_KEY_PASSWORD"))
+        }
+    }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("production")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -48,6 +61,16 @@ android {
     }
 }
 
+val prepareAcceptanceAssets by tasks.registering(Sync::class) {
+    val fixtureRoot = System.getenv("JINGYUE_QA_FIXTURES")?.let(::file)
+        ?: rootProject.file("qa/build/fixtures")
+    from(fixtureRoot) { include("sample.*", "scan.pdf", "large.pdf", "manifest.json") }
+    into(layout.buildDirectory.dir("generated/acceptanceAssets/acceptance"))
+}
+tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach {
+    dependsOn(prepareAcceptanceAssets)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -68,6 +91,8 @@ dependencies {
 
     implementation(libs.androidx.webkit)
     implementation(libs.bundles.markdown)
+    implementation("org.jsoup:jsoup:1.18.3")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

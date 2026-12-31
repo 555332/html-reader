@@ -85,6 +85,11 @@ internal fun BookSpine(format: DocumentFormat) {
         DocumentFormat.HTML -> Color(0xFF326A5B)
         DocumentFormat.MARKDOWN -> Color(0xFF485F80)
         DocumentFormat.TEXT -> Color(0xFF915937)
+        DocumentFormat.PDF -> Color(0xFF914F4B)
+        DocumentFormat.EPUB -> Color(0xFF636C40)
+        DocumentFormat.DOCX -> Color(0xFF3D6090)
+        DocumentFormat.XLSX -> Color(0xFF37674F)
+        DocumentFormat.PPTX -> Color(0xFF8A563C)
     }
     Box(
         Modifier.size(46.dp, 60.dp).background(cover, RoundedCornerShape(3.dp, 7.dp, 7.dp, 3.dp)),
