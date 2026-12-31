@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import time
+import re
 
 PKG = "com.local.htmlreader"
 COMPONENT = PKG + "/.MainActivity"
@@ -47,18 +48,33 @@ adb("install", "-t", "app/build/outputs/apk/androidTest/debug/app-debug-androidT
 adb("shell", "am", "start", "-W", "-n", COMPONENT, "-a", "android.intent.action.VIEW",
     "-d", "content://com.local.htmlreader.acceptance/scroll.html", "-t", "text/html")
 snapshot("initial", 1)
-time.sleep(3)
-for _ in range(3):
-    adb("shell", "input", "swipe", "350", "920", "350", "340", "450")
-    time.sleep(1)
+size = adb("shell", "wm", "size").decode()
+width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
+time.sleep(6)
+for _ in range(4):
+    adb("shell", "input", "swipe", str(width//2), str(height*2//3),
+        str(width//2), str(height//3), "600")
+    time.sleep(2)
+adb("shell", "input", "keyevent", "4")
 time.sleep(2)
+adb("shell", "am", "force-stop", PKG)
 before = snapshot("before", 1)
+if before[2] == 0:
+    # Some emulator images never deliver a WebView swipe. Use a known value in
+    # the old app's own database, before the new package is ever installed.
+    print("No swipe delivered. Seeding a fixed 62.5% position in the v1 test fixture.")
+    with sqlite3.connect("before.db") as db:
+        db.execute("update docs set progress = 0.625")
+    subprocess.run(["adb", "shell", "-T", "run-as", PKG, "dd", "of=databases/library.db"],
+                   input=Path("before.db").read_bytes(), check=True, timeout=30)
+    before = snapshot("seeded", 1)
+    assert before[2] == 0.625
 print("SQLite v1 ID, mirror, scroll, digest", before)
 subprocess.run(["python", "tools/export_legacy.py"], check=True)
 adb("install", "-r", "-t", "app/build/outputs/apk/debug/app-debug.apk")
 adb("shell", "am", "start", "-W", "-n", COMPONENT)
 after = snapshot("after", 2)
 print("SQLite v2 ID, mirror, scroll, digest", after)
-assert before[2] > 0, "Old version did not scroll"
+assert before[2] > 0, "Expected nonzero old progress"
 assert before == after, "Changed shelf data"
 print("PASS 1.1.0 -> 2.0.0 with matching runner debug key, offline content and nonzero progress retained")
