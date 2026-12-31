@@ -71,6 +71,10 @@ tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach {
     dependsOn(prepareAcceptanceAssets)
 }
 
+tasks.withType<Test>().configureEach {
+    System.getenv("ROBOLECTRIC_SDK_DIR")?.let { systemProperty("robolectric.dependency.dir", it) }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
