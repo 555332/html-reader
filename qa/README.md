@@ -41,7 +41,7 @@ python qa/verify_apk.py ./build/dist/JingYue-2.0.0-android.apk --build-tools "$e
 
 GitHub Actions 的 `JingYue builds` 在 PR 和指定分支的 push 上运行两端测试和构建。在默认分支手工触发后，两端测试成功才生成候选安装包。Android 使用 Secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，以及仓库变量 `ANDROID_CERT_SHA256`。Windows 候选安装器目前不包含 Authenticode 签名。候选包保留在该次运行的 Artifacts 内，由维护者验收并发布。
 
-推送 `codex/**` 分支会额外启动 API 33 模拟器验收。运行使用完整样例，检查 `webReaders`、`pdfReaders` 及 instrumentation 返回码。`android-emulator-acceptance` artifact 保存安装日志、instrumentation 输出、logcat 和失败时的截图。
+推送 `codex/**` 分支会额外启动 Android 15（API 35）模拟器验收，2.0 发行分支还使用 Android 16（API 36）验证签名一致的旧版升级。运行使用完整样例，检查 `webReaders`、`pdfReaders` 及 instrumentation 返回码。`android-emulator-acceptance` artifact 保存安装日志、instrumentation 输出、logcat 和失败时的截图。
 
 ## 性能测量
 

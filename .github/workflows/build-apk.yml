@@ -33,17 +33,17 @@ jobs:
         run: |
           python -m pip install -r qa/requirements.txt
           python qa/generate_fixtures.py --large-pages 0
-      - name: Prefetch the pinned Robolectric API 33 image
+      - name: Prefetch the pinned Robolectric API 35 image
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/robolectric"
           mkdir -p "$dir"
-          version=13-robolectric-9030017-i7
+          version=15-robolectric-12650502-i7
           path="org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version.jar"
           file="$dir/${path##*/}"
           for mirror in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
             if curl --retry 2 --max-time 120 -fsSL "$mirror/$path" -o "$file" &&
-              echo "1c3fd182c03d47626686ca3b39c4ec5bdb0898b1056f4eb8f96f32c6209a5c04  $file" | sha256sum -c -; then
+              echo "33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f  $file" | sha256sum -c -; then
               echo "ROBOLECTRIC_SDK_DIR=$dir" >> "$GITHUB_ENV"
               exit 0
             fi
@@ -136,10 +136,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run Android reader acceptance on API 33
+      - name: Run Android reader acceptance on API 35
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: '33'
+          api-level: '35'
           target: google_apis
           arch: x86_64
           disable-animations: true

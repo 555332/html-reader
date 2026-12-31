@@ -13,6 +13,10 @@ capture_reports() {
 }
 trap capture_reports EXIT
 
+sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+echo "Android reader acceptance API $sdk"
+test "$sdk" -ge 35
+
 adb logcat -c
 release=build/dist/JingYue-2.0.0-android.apk
 package=com.local.htmlreader

@@ -17,7 +17,7 @@ import org.robolectric.annotation.SQLiteMode
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], manifest = Config.NONE)
+@Config(sdk = [35], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class UpgradeTest {
     @Test

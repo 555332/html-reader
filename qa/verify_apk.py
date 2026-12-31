@@ -38,6 +38,9 @@ def main():
         raise SystemExit(f"APK signer SHA-256 differs from the expected signer: {signers}")
 
     metadata = output([aapt_tool, "dump", "badging", args.apk])
+    if "sdkVersion:'35'" not in metadata or "targetSdkVersion:'37'" not in metadata:
+        raise SystemExit("Expected minimum Android 15 (35) and target Android 17 (37)")
+    print("Verified minSdk=35 targetSdk=37")
     package_line = next((line for line in metadata.splitlines() if line.startswith("package: ")), "")
     package = dict(re.findall(r"(\w+)='([^']*)'", package_line))
     expected_package = {"name": "com.local.htmlreader", "versionCode": "3", "versionName": "2.0.0"}

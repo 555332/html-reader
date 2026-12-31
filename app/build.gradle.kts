@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.local.htmlreader"
-        minSdk = 26
+        minSdk = 35
         targetSdk = 37
         versionCode = 3
         versionName = "2.0.0"

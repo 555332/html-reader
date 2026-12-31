@@ -16,7 +16,7 @@ import java.io.File
 import kotlin.system.measureNanoTime
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], manifest = Config.NONE)
+@Config(sdk = [35], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LibraryIndexTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()

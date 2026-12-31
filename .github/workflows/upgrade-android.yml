@@ -2,7 +2,7 @@ name: Android same-key upgrade
 on:
   workflow_dispatch:
   push:
-    branches: [qa/jingyue-upgrade]
+    branches: [qa/jingyue-upgrade, codex/jingyue-2]
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: '33'
+          api-level: '36'
           arch: x86_64
           target: google_apis
           disable-animations: true

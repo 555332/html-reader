@@ -43,6 +43,9 @@ def snapshot(tag, version):
 
 device = adb("get-serialno").decode().strip()
 assert device.startswith("emulator-"), "Use a disposable emulator"
+sdk = int(adb("shell", "getprop", "ro.build.version.sdk"))
+print("Upgrade test API", sdk)
+assert sdk >= 35
 adb("install", "-t", "legacy/app/build/outputs/apk/debug/app-debug.apk")
 adb("install", "-t", "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
 adb("shell", "am", "start", "-W", "-n", COMPONENT, "-a", "android.intent.action.VIEW",
