@@ -1,4 +1,4 @@
-# 静阅 2.0.0 验收
+# 静阅 2.0 系列验收
 
 ## 生成样例
 
@@ -30,7 +30,7 @@ $env:JINGYUE_QA_FIXTURES = (Resolve-Path qa/build/fixtures).Path
 gradle :app:testDebugUnitTest :app:assembleDebug
 gradle :desktop:test :desktop:installDist
 ./desktop/package.ps1 -Jdk $env:JAVA_HOME -InnoSetup 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.0.0-x64.exe
+./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.0.1-x64.exe
 ```
 
 APK 校验使用 `apksigner` 和 `aapt`，要求签名证书 SHA-256 与预先确认的公有指纹一致，并核对包名 `com.local.htmlreader`、`versionCode=3` 和 `versionName=2.0.0`。Windows 校验读取安装器的 PE 头及产品版本。两条命令分别在安装包旁写入 `.sha256` 文件。

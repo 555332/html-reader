@@ -16,7 +16,9 @@ Office 为只读内容预览，复杂排版、字体、图表、公式重算、�
 
 ## Windows
 
-双击 `JingYue-2.0.0-x64.exe` 安装，内含 Java 运行时。安装器尚无 Authenticode 代码签名。安装标识固定为 `{9F2FB22D-AD0B-4F02-B9D4-482B27EB0E7E}`，书架在 `%LOCALAPPDATA%\JingYue\library`。支持拖入文件和 Ctrl+O 多选。Ctrl+F 查找，Ctrl+G 跳到 PDF 指定页，Ctrl+滚轮缩放，Ctrl+L 返回书架。
+双击 `JingYue-2.0.1-x64.exe` 安装。首次安装和覆盖升级都会显示安装目录，升级时默认沿用上次路径。要换盘，请先退出静阅并卸载旧版，再选择新目录安装，避免旧程序残留。书架和进度保存在 `%LOCALAPPDATA%\JingYue\library`，卸载程序会保留这些数据。
+
+安装包内含 Java 运行时，尚无 Authenticode 代码签名。安装标识固定为 `{9F2FB22D-AD0B-4F02-B9D4-482B27EB0E7E}`。支持拖入文件和 Ctrl+O 多选。Ctrl+F 查找，Ctrl+G 跳到 PDF 指定页，Ctrl+滚轮缩放，Ctrl+L 返回书架。
 
 ## Android 升级
 

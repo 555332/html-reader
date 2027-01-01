@@ -5,8 +5,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $file = Get-Item -LiteralPath $Installer
-if ($file.PSIsContainer -or $file.Name -cne 'JingYue-2.0.0-x64.exe') {
-    throw 'Expected a Windows installer named JingYue-2.0.0-x64.exe.'
+if ($file.PSIsContainer -or $file.Name -cne 'JingYue-2.0.1-x64.exe') {
+    throw 'Expected a Windows installer named JingYue-2.0.1-x64.exe.'
 }
 
 $reader = [System.IO.BinaryReader]::new($file.OpenRead())
@@ -20,8 +20,8 @@ try {
 }
 
 $version = $file.VersionInfo
-if ($version.ProductMajorPart -ne 2 -or $version.ProductMinorPart -ne 0 -or $version.ProductBuildPart -ne 0 -or $version.ProductPrivatePart -ne 0) {
-    throw "Expected installer product version 2.0.0, found $($version.ProductVersion)."
+if ($version.ProductMajorPart -ne 2 -or $version.ProductMinorPart -ne 0 -or $version.ProductBuildPart -ne 1 -or $version.ProductPrivatePart -ne 0) {
+    throw "Expected installer product version 2.0.1, found $($version.ProductVersion)."
 }
 $digest = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath ($file.FullName + '.sha256') -Value "$digest  $($file.Name)" -Encoding ascii
