@@ -106,6 +106,14 @@
 .pin-label { -fx-font-size: 11px; -fx-text-fill: #82603d; }
 .empty { -fx-text-fill: #676a71; }
 .reader-title { -fx-font-size: 16px; -fx-font-weight: bold; }
+.exit-fullscreen {
+    -fx-background-color: rgba(38, 42, 49, 0.94);
+    -fx-background-radius: 20;
+    -fx-text-fill: white;
+    -fx-padding: 8 18;
+    -fx-cursor: hand;
+}
+.exit-fullscreen:hover { -fx-background-color: #405977; }
 .reader-footer, .search-row {
     -fx-background-color: #fffefa;
     -fx-padding: 8 15;

@@ -9,6 +9,7 @@ import javafx.animation.Timeline
 import javafx.application.Platform
 import javafx.collections.FXCollections
 import javafx.concurrent.Worker
+import javafx.event.EventDispatcher
 import javafx.geometry.Insets
 import javafx.geometry.Pos
 import javafx.scene.control.ComboBox
@@ -17,6 +18,7 @@ import javafx.scene.control.ProgressIndicator
 import javafx.scene.control.TextField
 import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
+import javafx.scene.input.MouseEvent
 import javafx.scene.input.ScrollEvent
 import javafx.scene.layout.BorderPane
 import javafx.scene.layout.HBox
@@ -24,6 +26,7 @@ import javafx.scene.layout.Priority
 import javafx.scene.layout.StackPane
 import javafx.scene.layout.VBox
 import javafx.scene.web.WebView
+import javafx.stage.Stage
 import javafx.util.Duration
 import javafx.util.StringConverter
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,6 +41,7 @@ internal class ReaderPane(
     private val document: HtmlDocument,
     private val file: File,
     private val io: ExecutorService,
+    private val window: Stage,
     private val goBack: () -> Unit,
     private val save: (ReadingPosition) -> Unit
 ) : BorderPane() {
@@ -47,6 +51,14 @@ internal class ReaderPane(
     private var pdfOffset = 0.0
     private val pdfView = if (isPdf) ContinuousPdfView(io, ::onPdfPositionChanged) else null
     private val viewport = StackPane(checkNotNull(pdfView ?: web))
+    private val exitFullScreen = styledButton("退出全屏   Esc", "exit-fullscreen") {
+        window.isFullScreen = false
+    }.apply {
+        isVisible = false
+        isFocusTraversable = false
+        StackPane.setAlignment(this, Pos.TOP_CENTER)
+        StackPane.setMargin(this, Insets(8.0))
+    }
     private val spinner = ProgressIndicator().apply { maxWidth = 33.0; maxHeight = 33.0 }
     private val notice = Label().apply { styleClass.add("notice"); isWrapText = true }
     private val pageInput = TextField().apply {
@@ -117,9 +129,12 @@ internal class ReaderPane(
         }
         val bar = HBox(15.0, styledButton("返回书库", "quiet", goBack), title,
             Label(document.format.label).apply { styleClass.add("format-badge") },
-            styledButton("查找", "quiet") { showSearch() }).apply {
+            styledButton("查找", "quiet") { showSearch() },
+            styledButton("全屏  F11", "quiet") { toggleFullScreen() }).apply {
             alignment = Pos.CENTER_LEFT
             styleClass.add("topbar")
+            visibleProperty().bind(window.fullScreenProperty().not())
+            managedProperty().bind(visibleProperty())
         }
         top = VBox(bar, searchRow)
         center = viewport
@@ -129,12 +144,44 @@ internal class ReaderPane(
         bottom = HBox(8.0, navigation, spacer(), status, zoomOut, zoomReset, zoomIn).apply {
             alignment = Pos.CENTER_LEFT
             styleClass.add("reader-footer")
+            managedProperty().bind(visibleProperty())
         }
-        viewport.children.addAll(spinner, notice)
+        pageInput.focusedProperty().addListener { _, _, focused ->
+            if (!focused && window.isFullScreen) bottom.isVisible = false
+        }
+        viewport.children.addAll(spinner, notice, exitFullScreen)
+        addEventFilter(MouseEvent.MOUSE_MOVED) { event ->
+            if (window.isFullScreen) {
+                val nearCenter = kotlin.math.abs(event.sceneX - width / 2) < 90
+                val edge = if (exitFullScreen.isVisible) 60.0 else 6.0
+                exitFullScreen.isVisible = nearCenter && event.sceneY < edge && !searchRow.isVisible
+            }
+        }
+        setOnMouseExited { exitFullScreen.isVisible = false }
         StackPane.setAlignment(notice, Pos.TOP_CENTER)
         StackPane.setMargin(notice, Insets(20.0))
         notice.isVisible = false
         spinner.isMouseTransparent = true
+        // Scale the native event once, before WebKit picks the scrollable element
+        // under the pointer. This also keeps PDF scrolling and nested sidebars in sync.
+        val dispatch = viewport.eventDispatcher
+        viewport.eventDispatcher = EventDispatcher { event, tail ->
+            val adjusted = if (event is ScrollEvent && event.eventType == ScrollEvent.SCROLL &&
+                event.deltaY != 0.0 && !event.isDirect && !event.isInertia && event.touchCount == 0 &&
+                !event.isShortcutDown && !event.isShiftDown && !event.isAltDown && !event.isMetaDown
+            ) {
+                ScrollEvent(
+                    event.source, event.target, ScrollEvent.SCROLL,
+                    event.sceneX, event.sceneY, event.screenX, event.screenY,
+                    event.isShiftDown, event.isControlDown, event.isAltDown, event.isMetaDown,
+                    event.isDirect, event.isInertia, event.deltaX, event.deltaY * WHEEL_SPEED,
+                    event.totalDeltaX, event.totalDeltaY * WHEEL_SPEED,
+                    event.textDeltaXUnits, event.textDeltaX, event.textDeltaYUnits,
+                    event.textDeltaY * WHEEL_SPEED, event.touchCount, event.pickResult
+                )
+            } else event
+            dispatch.dispatchEvent(adjusted, tail)
+        }
         addEventFilter(ScrollEvent.SCROLL) { event ->
             if (!isPdf && event.isShortcutDown && event.deltaY != 0.0) {
                 changeZoom(if (event.deltaY > 0) zoom * ZOOM_STEP else zoom / ZOOM_STEP)
@@ -182,6 +229,7 @@ internal class ReaderPane(
                 val offset = pendingWebOffset ?: return@addListener
                 if (state == Worker.State.SUCCEEDED) {
                     pendingWebOffset = null
+                    if (originalUrl != null) runCatching { engine.executeScript(OFFLINE_PAGE) }
                     runCatching {
                         engine.executeScript("""
                             (function(){
@@ -389,7 +437,19 @@ internal class ReaderPane(
         }
     }
 
+    private fun toggleFullScreen() {
+        if (searchRow.isVisible) hideSearch()
+        window.isFullScreen = !window.isFullScreen
+    }
+
+    fun fullScreenChanged(active: Boolean) {
+        exitFullScreen.isVisible = false
+        bottom.isVisible = !active
+        if (!searchRow.isVisible) viewport.children.first().requestFocus()
+    }
+
     private fun showSearch() {
+        exitFullScreen.isVisible = false
         searchRow.isManaged = true
         searchRow.isVisible = true
         focusText(search)
@@ -491,13 +551,19 @@ internal class ReaderPane(
 
     fun handleKey(event: KeyEvent): Boolean {
         when {
+            event.code == KeyCode.F11 -> toggleFullScreen()
             event.isShortcutDown && event.code == KeyCode.F -> showSearch()
             event.isShortcutDown && event.code == KeyCode.L -> goBack()
             event.isShortcutDown && event.code in listOf(KeyCode.PLUS, KeyCode.EQUALS, KeyCode.ADD) -> changeZoom(zoom * ZOOM_STEP)
             event.isShortcutDown && event.code in listOf(KeyCode.MINUS, KeyCode.SUBTRACT) -> changeZoom(zoom / ZOOM_STEP)
             event.isShortcutDown && event.code == KeyCode.DIGIT0 -> changeZoom(1.0)
-            event.isShortcutDown && event.code == KeyCode.G && isPdf -> focusText(pageInput)
+            event.isShortcutDown && event.code == KeyCode.G && isPdf && ready -> {
+                bottom.isVisible = true
+                focusText(pageInput)
+            }
             event.code == KeyCode.ESCAPE && searchRow.isVisible -> hideSearch()
+            event.code == KeyCode.ESCAPE && window.isFullScreen && pageInput.isFocused -> pdfView?.requestFocus()
+            event.code == KeyCode.ESCAPE && window.isFullScreen -> window.isFullScreen = false
             scene?.focusOwner is TextField || scene?.focusOwner is ComboBox<*> -> return false
             originalUrl != null -> return false
             event.code == KeyCode.LEFT -> goToPage(page - 1)
@@ -530,6 +596,11 @@ internal class ReaderPane(
     }
 
     private companion object {
+        val OFFLINE_PAGE by lazy {
+            checkNotNull(ReaderPane::class.java.getResourceAsStream("/offline-page.js"))
+                .bufferedReader().use { it.readText() }
+        }
+        const val WHEEL_SPEED = 1.65
         const val MIN_ZOOM = ContinuousPdfView.MIN_ZOOM
         const val MAX_ZOOM = ContinuousPdfView.MAX_ZOOM
         const val ZOOM_STEP = 1.2

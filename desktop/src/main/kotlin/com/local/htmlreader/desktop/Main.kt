@@ -60,6 +60,10 @@ class JingYue : Application() {
     override fun start(primaryStage: Stage) {
         OfflineHtml.install()
         stage = primaryStage
+        stage.fullScreenExitHint = ""
+        // Let the reader close search and jump controls before Escape leaves full screen.
+        stage.fullScreenExitKeyCombination = KeyCombination.NO_MATCH
+        stage.fullScreenProperty().addListener { _, _, active -> reader?.fullScreenChanged(active) }
         javaClass.getResourceAsStream("/jingyue.png")?.use { stage.icons.add(javafx.scene.image.Image(it)) }
         val directory = System.getProperty("jingyue.home")?.let(::File)
             ?: File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "JingYue/library")
@@ -234,11 +238,12 @@ class JingYue : Application() {
     private fun open(document: HtmlDocument) {
         reader?.close()
         runLibrary({ library.open(document.id) }, {})
-        val pane = ReaderPane(document, library.file(document), documentIo, ::showShelf) { position ->
+        val pane = ReaderPane(document, library.file(document), documentIo, stage, ::showShelf) { position ->
             savePosition(document, position)
         }
         reader = pane
         scene.root = pane
+        if (stage.isFullScreen) pane.fullScreenChanged(true)
         stage.title = "${document.title} · 静阅"
     }
 
@@ -249,6 +254,7 @@ class JingYue : Application() {
     private fun showShelf() {
         reader?.close()
         reader = null
+        stage.isFullScreen = false
         scene.root = shelf
         stage.title = "静阅"
         refresh()
