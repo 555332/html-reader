@@ -131,6 +131,12 @@ jobs:
             --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
           unset ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
           python qa/verify_apk.py "$apk" --build-tools "$tools" --cert-sha256 "$ANDROID_CERT_SHA256"
+      - name: Archive the signed APK after signature verification
+        if: hashFiles('build/dist/*.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-signature-verified
+          path: build/dist/*.apk
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

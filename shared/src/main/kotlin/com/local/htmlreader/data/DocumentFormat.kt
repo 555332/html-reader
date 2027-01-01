@@ -62,15 +62,15 @@ internal object DocumentConverter {
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <style>
-        body{margin:auto;max-width:42em;padding:1.2em 1.3em 4em;color:#253730;background:#fffefa;
+        body{margin:auto;max-width:42em;padding:1.2em 1.3em 4em;color:#292c31;background:#fffefa;
              font:18px/1.9 sans-serif;overflow-wrap:anywhere}
         article{white-space:pre-wrap}h1,h2,h3{line-height:1.45;margin:1.4em 0 .7em}
         h1{font-size:1.6em}h2{font-size:1.35em}img{max-width:100%;height:auto}
-        blockquote{margin:1em 0;padding-left:1em;border-left:3px solid #85a397}
-        a{color:#216451}pre,code{background:#edf1ea;border-radius:.4em}
+        blockquote{margin:1em 0;padding-left:1em;border-left:3px solid #a3aab4}
+        a{color:#3f5f84}pre,code{background:#f0f0f1;border-radius:.4em}
         pre{padding:.8em;overflow:auto;font-size:.85em}
         table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.9em}
-        th,td{padding:.35em .7em;border:1px solid #87988d80;min-width:4em}
+        th,td{padding:.35em .7em;border:1px solid #90959c80;min-width:4em}
         li:has(input[type=checkbox]){list-style:none}
         </style></head><body>"""
 

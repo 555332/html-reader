@@ -39,7 +39,7 @@ object ReaderScripts {
         val palette = when (mode) {
             ReaderThemeMode.ORIGINAL -> ""
             ReaderThemeMode.SEPIA -> "--paper:#f6efe2;--ink:#382f23;--link:#884709;--code:#ebe1ce"
-            ReaderThemeMode.DARK -> "--paper:#131b18;--ink:#dee7df;--link:#9ad6bf;--code:#23322b"
+            ReaderThemeMode.DARK -> "--paper:#181a1e;--ink:#e2e4e8;--link:#b0c8ee;--code:#2b3038"
         }
         val css = if (palette.isEmpty()) "" else """
             :root{$palette}

@@ -85,7 +85,7 @@ fun BookshelfScreen(
                             )
                         } else Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(painterResource(R.drawable.ic_launcher_foreground), null,
-                                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(androidx.compose.ui.graphics.Color(0xFF20594C)),
+                                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(androidx.compose.ui.graphics.Color(0xFF425D7A)),
                                 contentScale = ContentScale.Crop)
                             Text("静阅", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.headlineSmall)
                         }

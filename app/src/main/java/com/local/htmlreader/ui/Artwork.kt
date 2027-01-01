@@ -40,7 +40,7 @@ internal object ReaderIcons {
 @Composable
 internal fun Lake(modifier: Modifier) {
     val dark = isSystemInDarkTheme()
-    val ink = if (dark) Color(0xFFACD9C3) else Color(0xFF205749)
+    val ink = if (dark) Color(0xFFB2CAE9) else Color(0xFF414D60)
     Spacer(modifier.drawWithCache {
         fun path(d: String) = PathParser().parsePathString(d).toPath()
         val ridge = path("M10 131 Q44 111 64 117 Q90 120 128 82 Q140 70 152 81 L168 91 Q175 95 203 72 Q217 62 228 76 Q255 107 310 126 L310 133 Z")
@@ -82,11 +82,11 @@ internal fun Lake(modifier: Modifier) {
 @Composable
 internal fun BookSpine(format: DocumentFormat) {
     val cover = when (format) {
-        DocumentFormat.HTML -> Color(0xFF326A5B)
+        DocumentFormat.HTML -> Color(0xFF5F577C)
         DocumentFormat.MARKDOWN -> Color(0xFF485F80)
         DocumentFormat.TEXT -> Color(0xFF915937)
         DocumentFormat.PDF -> Color(0xFF914F4B)
-        DocumentFormat.EPUB -> Color(0xFF636C40)
+        DocumentFormat.EPUB -> Color(0xFF86632E)
         DocumentFormat.DOCX -> Color(0xFF3D6090)
         DocumentFormat.XLSX -> Color(0xFF37674F)
         DocumentFormat.PPTX -> Color(0xFF8A563C)
