@@ -58,6 +58,7 @@ class JingYue : Application() {
     private var closing = false
 
     override fun start(primaryStage: Stage) {
+        OfflineHtml.install()
         stage = primaryStage
         javaClass.getResourceAsStream("/jingyue.png")?.use { stage.icons.add(javafx.scene.image.Image(it)) }
         val directory = System.getProperty("jingyue.home")?.let(::File)

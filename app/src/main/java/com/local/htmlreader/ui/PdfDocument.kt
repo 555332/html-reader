@@ -17,6 +17,12 @@ import java.io.File
 import kotlin.coroutines.coroutineContext
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+internal const val PDF_MAX_BITMAP_SIDE = 3_000
+private const val MAX_BITMAP_PIXELS = 2_000_000
+
+internal data class PdfPageImage(val bitmap: Bitmap, val aspect: Float)
 
 internal class PdfDocument(file: File) : Closeable {
     private val renderer = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).let { descriptor ->
@@ -32,22 +38,26 @@ internal class PdfDocument(file: File) : Closeable {
     private val renderLock = Mutex()
     private var closed = false
 
-    suspend fun render(index: Int, requestedWidth: Int): Bitmap? = renderLock.withLock {
+    suspend fun render(index: Int, requestedWidth: Int): PdfPageImage? = renderLock.withLock {
         renderBitmap(index, requestedWidth)
     }
 
     @Synchronized
-    private fun renderBitmap(index: Int, requestedWidth: Int): Bitmap? {
+    private fun renderBitmap(index: Int, requestedWidth: Int): PdfPageImage? {
         if (closed) return null
         return renderer.openPage(index).use { page ->
-            val scale = min(requestedWidth.coerceIn(1, 2560).toFloat() / page.width, 2560f / page.height)
-            val width = (page.width * scale).roundToInt().coerceAtLeast(1)
-            val height = (page.height * scale).roundToInt().coerceAtLeast(1)
+            val pageWidth = page.width.coerceAtLeast(1).toFloat()
+            val pageHeight = page.height.coerceAtLeast(1).toFloat()
+            val widthLimit = requestedWidth.coerceIn(1, PDF_MAX_BITMAP_SIDE)
+            val pixelLimit = sqrt(MAX_BITMAP_PIXELS / (pageWidth * pageHeight))
+            val scale = min(pixelLimit, min(widthLimit / pageWidth, PDF_MAX_BITMAP_SIDE / pageHeight))
+            val width = (pageWidth * scale).roundToInt().coerceAtLeast(1)
+            val height = (pageHeight * scale).roundToInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             try {
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                bitmap
+                PdfPageImage(bitmap, pageHeight / pageWidth)
             } catch (error: Exception) {
                 bitmap.recycle()
                 throw error

@@ -1,4 +1,4 @@
-# 静阅 2.0 系列验收
+# 静阅 2.1 验收
 
 ## 生成样例
 
@@ -30,13 +30,13 @@ $env:JINGYUE_QA_FIXTURES = (Resolve-Path qa/build/fixtures).Path
 gradle :app:testDebugUnitTest :app:assembleDebug
 gradle :desktop:test :desktop:installDist
 ./desktop/package.ps1 -Jdk $env:JAVA_HOME -InnoSetup 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.0.1-x64.exe
+./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.1.0-x64.exe
 ```
 
-APK 校验使用 `apksigner` 和 `aapt`，要求签名证书 SHA-256 与预先确认的公有指纹一致，并核对包名 `com.local.htmlreader`、`versionCode=3` 和 `versionName=2.0.0`。Windows 校验读取安装器的 PE 头及产品版本。两条命令分别在安装包旁写入 `.sha256` 文件。
+APK 校验使用 `apksigner` 和 `aapt`，要求签名证书 SHA-256 与预先确认的公有指纹一致，并核对包名 `com.local.htmlreader`、`versionCode=4` 和 `versionName=2.1.0`。Windows 校验读取安装器的 PE 头及产品版本。两条命令分别在安装包旁写入 `.sha256` 文件。
 
 ```powershell
-python qa/verify_apk.py ./build/dist/JingYue-2.0.0-android.apk --build-tools "$env:ANDROID_HOME/build-tools/35.0.0" --cert-sha256 $env:ANDROID_CERT_SHA256
+python qa/verify_apk.py ./build/dist/JingYue-2.1.0-android.apk --build-tools "$env:ANDROID_HOME/build-tools/35.0.0" --cert-sha256 $env:ANDROID_CERT_SHA256
 ```
 
 GitHub Actions 的 `JingYue builds` 在 PR 和指定分支的 push 上运行两端测试和构建。在默认分支手工触发后，两端测试成功才生成候选安装包。Android 使用 Secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，以及仓库变量 `ANDROID_CERT_SHA256`。Windows 候选安装器目前不包含 Authenticode 签名。候选包保留在该次运行的 Artifacts 内，由维护者验收并发布。

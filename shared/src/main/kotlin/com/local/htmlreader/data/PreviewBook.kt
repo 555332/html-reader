@@ -24,7 +24,8 @@ interface PreviewBook : Closeable {
     companion object {
         fun open(file: File, format: DocumentFormat): PreviewBook = when (format) {
             DocumentFormat.PDF -> error("PDF 需要平台绘图器")
-            DocumentFormat.HTML, DocumentFormat.MARKDOWN, DocumentFormat.TEXT -> PagedHtml(file, format)
+            DocumentFormat.HTML -> error("HTML 应直接流式加载到离线网页视图")
+            DocumentFormat.MARKDOWN, DocumentFormat.TEXT -> PagedHtml(file, format)
             else -> {
                 val archive = BookArchive(file)
                 try {

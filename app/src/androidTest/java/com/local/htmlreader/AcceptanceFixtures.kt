@@ -13,6 +13,8 @@ internal val fixtureTypes = mapOf(
     "scan.pdf" to "application/pdf",
     "large.pdf" to "application/pdf",
     "scroll.html" to "text/html",
+    "interactive-large.html" to "text/html",
+    "interactive-companion.html" to "text/html",
     "long.txt" to "text/plain"
 )
 

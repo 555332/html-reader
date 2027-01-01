@@ -5,21 +5,16 @@ import com.local.htmlreader.data.HtmlDocument
 import com.local.htmlreader.data.PreviewBook
 import com.local.htmlreader.data.ReadingPosition
 import javafx.animation.KeyFrame
-import javafx.animation.PauseTransition
 import javafx.animation.Timeline
 import javafx.application.Platform
-import javafx.beans.value.ObservableValue
 import javafx.collections.FXCollections
 import javafx.concurrent.Worker
-import javafx.embed.swing.SwingFXUtils
 import javafx.geometry.Insets
 import javafx.geometry.Pos
 import javafx.scene.control.ComboBox
 import javafx.scene.control.Label
 import javafx.scene.control.ProgressIndicator
-import javafx.scene.control.ScrollPane
 import javafx.scene.control.TextField
-import javafx.scene.image.ImageView
 import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
 import javafx.scene.input.ScrollEvent
@@ -37,7 +32,6 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal class ReaderPane(
@@ -49,22 +43,22 @@ internal class ReaderPane(
 ) : BorderPane() {
     private val isPdf = document.format == DocumentFormat.PDF
     private val web = if (isPdf) null else WebView().apply { isContextMenuEnabled = false }
-    private val pdfImage = ImageView().apply { isPreserveRatio = true }
-    private val pdfScroll = ScrollPane(StackPane(pdfImage).apply {
-        padding = Insets(22.0)
-        alignment = Pos.TOP_CENTER
-    }).apply {
-        isFitToWidth = true
-        isPannable = true
-        styleClass.add("pdf-scroll")
-    }
-    private val viewport = StackPane(requireNotNull(if (isPdf) pdfScroll else web))
+    private val originalUrl = if (document.format == DocumentFormat.HTML) OfflineHtml.attach(document.id, file) else null
+    private var pdfOffset = 0.0
+    private val pdfView = if (isPdf) ContinuousPdfView(io, ::onPdfPositionChanged) else null
+    private val viewport = StackPane(checkNotNull(pdfView ?: web))
     private val spinner = ProgressIndicator().apply { maxWidth = 33.0; maxHeight = 33.0 }
     private val notice = Label().apply { styleClass.add("notice"); isWrapText = true }
     private val pageInput = TextField().apply {
         prefColumnCount = 4
         accessibleText = "跳转到页码"
-        setOnAction { goToPage((text.toIntOrNull() ?: (page + 1)).minus(1)); requestFocus() }
+        setOnAction {
+            val target = (text.toIntOrNull() ?: (page + 1)) - 1
+            pdfView?.requestFocus()
+            goToPage(target)
+            text = (page + 1).toString()
+        }
+        focusedProperty().addListener { _, _, focused -> if (!focused) text = (page + 1).toString() }
     }
     private val pageTotal = Label().apply { styleClass.add("muted") }
     private val sections = ComboBox<Int>().apply {
@@ -98,9 +92,6 @@ internal class ReaderPane(
     private val searchRequest = AtomicInteger()
     private val persistTimer = Timeline(KeyFrame(Duration.seconds(1.0), { persist() })).apply {
         cycleCount = Timeline.INDEFINITE
-    }
-    private val resizeTimer = PauseTransition(Duration.millis(180.0)).apply {
-        setOnFinished { if (ready && isPdf) display(page, readOffset()) }
     }
     private var openPdf: PdfBook? = null
     private var openBook: PreviewBook? = null
@@ -145,13 +136,10 @@ internal class ReaderPane(
         notice.isVisible = false
         spinner.isMouseTransparent = true
         addEventFilter(ScrollEvent.SCROLL) { event ->
-            if (event.isShortcutDown && event.deltaY != 0.0) {
+            if (!isPdf && event.isShortcutDown && event.deltaY != 0.0) {
                 changeZoom(if (event.deltaY > 0) zoom * ZOOM_STEP else zoom / ZOOM_STEP)
                 event.consume()
             }
-        }
-        pdfScroll.viewportBoundsProperty().addListener { _: ObservableValue<*>, old, new ->
-            if (abs(old.width - new.width) > 8) resizeTimer.playFromStart()
         }
         search.textProperty().addListener { _, _, _ ->
             searchRequest.incrementAndGet()
@@ -169,8 +157,26 @@ internal class ReaderPane(
         persistTimer.play()
     }
 
+    private fun onPdfPositionChanged(index: Int, offset: Double, scale: Double) {
+        pdfOffset = offset
+        if (page != index || zoom != scale) {
+            page = index
+            zoom = scale
+            updateChrome()
+        }
+    }
+
     private fun setupWeb() {
         web?.engine?.let { engine ->
+            if (originalUrl != null) {
+                engine.userDataDirectory = File(file.parentFile, "web")
+                engine.locationProperty().addListener { _, _, target ->
+                    if (!closed && !target.isNullOrEmpty() && target.substringBefore('#') != originalUrl) {
+                        engine.loadWorker.cancel()
+                        showNotice("离线阅读仅支持文档内链接")
+                    }
+                }
+            }
             engine.createPopupHandler = javafx.util.Callback { null }
             engine.loadWorker.stateProperty().addListener { _, _, state ->
                 val offset = pendingWebOffset ?: return@addListener
@@ -195,10 +201,23 @@ internal class ReaderPane(
 
     private fun open() {
         busy(true)
+        if (originalUrl != null) {
+            pageCount = 1
+            val browser = checkNotNull(web)
+            browser.zoom = zoom
+            // Older releases stored byte chunks. Their aggregate ratio is the best
+            // available position once the original document is rendered as a whole.
+            pendingWebOffset = document.scrollProgress.toDouble().coerceIn(0.0, 1.0)
+            browser.engine.load(originalUrl)
+            return
+        }
         io.submit {
+            var pageSizes = emptyList<PdfPageSize>()
             val result = runCatching {
                 if (isPdf) {
-                    PdfBook(file).also { openPdf = it }.pageCount to emptyList<String>()
+                    val pdf = PdfBook(file).also { openPdf = it }
+                    pageSizes = pdf.pageSizes()
+                    pdf.pageCount to emptyList<String>()
                 } else {
                     val names = PreviewBook.open(file, document.format).also { openBook = it }.sections
                     names.size to names
@@ -212,8 +231,15 @@ internal class ReaderPane(
                         return@fold
                     }
                     pageCount = count
-                    if (!isPdf) fillSections(titles)
-                    display(document.position.page.coerceIn(0, count - 1), document.position.offset.toDouble().coerceIn(0.0, 1.0))
+                    val index = document.position.page.coerceIn(0, count - 1)
+                    val offset = document.position.offset.toDouble().coerceIn(0.0, 1.0)
+                    if (isPdf) {
+                        checkNotNull(pdfView).open(checkNotNull(openPdf), pageSizes, index, offset, zoom)
+                        finished()
+                    } else {
+                        fillSections(titles)
+                        display(index, offset)
+                    }
                 }, ::failed)
             }
         }
@@ -234,7 +260,7 @@ internal class ReaderPane(
         val target = index.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         if (pageCount != 0 && page != target) {
             persist()
-            display(target, 0.0)
+            if (isPdf) pdfView?.goTo(target) else display(target, 0.0)
         } else updateChrome()
     }
 
@@ -243,38 +269,17 @@ internal class ReaderPane(
         ready = false
         notice.isVisible = false
         val ticket = request.incrementAndGet()
-        if (!isPdf) pendingWebOffset = null
+        pendingWebOffset = null
         updateChrome()
         busy(true)
-        if (isPdf) {
-            val availableWidth = (pdfScroll.viewportBounds.width.takeIf { it > 0 } ?: width).coerceAtLeast(480.0)
-            val displayWidth = (availableWidth - 45.0).coerceAtMost(970.0) * zoom
-            val density = scene?.window?.outputScaleX?.coerceIn(1.0, 2.0) ?: 1.0
-            io.submit {
-                if (ticket != request.get()) return@submit
-                val result = runCatching {
-                    val rendered = requireNotNull(openPdf).render(index, displayWidth * maxOf(1.25, density))
-                    SwingFXUtils.toFXImage(rendered, null).also { rendered.flush() }
-                }
-                publish(ticket, result) { image ->
-                    pdfImage.fitWidth = displayWidth
-                    pdfImage.image = image
-                    pdfScroll.applyCss()
-                    pdfScroll.layout()
-                    pdfScroll.vvalue = offset
-                    finished()
-                }
-            }
-        } else {
-            io.submit {
-                if (ticket != request.get()) return@submit
-                val result = runCatching { requireNotNull(openBook).html(index) }
-                publish(ticket, result) { html ->
-                    val browser = requireNotNull(web)
-                    browser.zoom = zoom
-                    pendingWebOffset = offset
-                    browser.engine.loadContent(html)
-                }
+        io.submit {
+            if (ticket != request.get()) return@submit
+            val result = runCatching { requireNotNull(openBook).html(index) }
+            publish(ticket, result) { html ->
+                val browser = requireNotNull(web)
+                browser.zoom = zoom
+                pendingWebOffset = offset
+                browser.engine.loadContent(html)
             }
         }
     }
@@ -304,7 +309,11 @@ internal class ReaderPane(
 
     private fun busy(value: Boolean) {
         spinner.isVisible = value
-        status.text = if (value) "正在加载…" else ""
+        status.text = when {
+            value -> "正在加载…"
+            isPdf -> "双击或 Ctrl + 滚轮缩放"
+            else -> ""
+        }
     }
 
     private fun updateChrome() {
@@ -316,7 +325,7 @@ internal class ReaderPane(
         zoomReset.isDisable = !hasPages
         zoomReset.text = "${(zoom * 100).roundToInt()}%"
         pageInput.isDisable = !hasPages
-        pageInput.text = if (hasPages) (page + 1).toString() else ""
+        if (!pageInput.isFocused) pageInput.text = if (hasPages) (page + 1).toString() else ""
         pageTotal.text = if (hasPages) "/ $pageCount" else ""
         sections.isVisible = pageCount > 1
         sections.isManaged = sections.isVisible
@@ -324,7 +333,7 @@ internal class ReaderPane(
         previous.isManaged = previous.isVisible
         next.isVisible = previous.isVisible
         next.isManaged = next.isVisible
-        if (!isPdf && hasPages) {
+        if (!isPdf && pageCount > 1) {
             updatingSections = true
             sections.value = page
             updatingSections = false
@@ -335,9 +344,11 @@ internal class ReaderPane(
         if (!ready) return
         val newZoom = requested.coerceIn(MIN_ZOOM, MAX_ZOOM)
         if (newZoom == zoom) return
-        val offset = readOffset()
-        zoom = newZoom
-        if (isPdf) display(page, offset) else {
+        if (isPdf) {
+            pdfView?.setZoom(newZoom)
+        } else {
+            val offset = readOffset()
+            zoom = newZoom
             val browser = requireNotNull(web)
             browser.zoom = zoom
             updateChrome()
@@ -356,7 +367,7 @@ internal class ReaderPane(
     }
 
     private fun readOffset(): Double {
-        if (isPdf) return pdfScroll.vvalue.coerceIn(0.0, 1.0)
+        if (isPdf) return pdfOffset.coerceIn(0.0, 1.0)
         val value = runCatching {
             web?.engine?.executeScript("""
                 (function(){
@@ -390,7 +401,7 @@ internal class ReaderPane(
         searchRow.isVisible = false
         previousMatch.isDisable = false
         nextMatch.isDisable = false
-        (web ?: pdfScroll).requestFocus()
+        viewport.children.first().requestFocus()
     }
 
     private fun find(forward: Boolean) {
@@ -488,6 +499,7 @@ internal class ReaderPane(
             event.isShortcutDown && event.code == KeyCode.G && isPdf -> focusText(pageInput)
             event.code == KeyCode.ESCAPE && searchRow.isVisible -> hideSearch()
             scene?.focusOwner is TextField || scene?.focusOwner is ComboBox<*> -> return false
+            originalUrl != null -> return false
             event.code == KeyCode.LEFT -> goToPage(page - 1)
             event.code == KeyCode.RIGHT -> goToPage(page + 1)
             else -> return false
@@ -501,7 +513,8 @@ internal class ReaderPane(
         closed = true
         request.incrementAndGet()
         persistTimer.stop()
-        resizeTimer.stop()
+        pdfView?.close()
+        originalUrl?.let(OfflineHtml::detach)
         searchRequest.incrementAndGet()
         searchIo.shutdownNow()
         pendingWebOffset = null
@@ -517,8 +530,8 @@ internal class ReaderPane(
     }
 
     private companion object {
-        const val MIN_ZOOM = 0.5
-        const val MAX_ZOOM = 3.0
+        const val MIN_ZOOM = ContinuousPdfView.MIN_ZOOM
+        const val MAX_ZOOM = ContinuousPdfView.MAX_ZOOM
         const val ZOOM_STEP = 1.2
     }
 }

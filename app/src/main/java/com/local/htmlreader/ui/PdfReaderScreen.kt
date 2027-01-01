@@ -1,19 +1,11 @@
 package com.local.htmlreader.ui
 
-import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,15 +13,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.local.htmlreader.data.HtmlDocument
@@ -38,13 +31,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
-
-private const val PDF_MIN_ZOOM = 1f
-private const val PDF_MAX_ZOOM = 4f
 
 private data class PdfSearchRequest(val term: String, val start: Int, val sequence: Int)
 
@@ -59,10 +49,11 @@ internal fun PdfReaderScreen(
     var revision by remember { mutableIntStateOf(0) }
     var pdf by remember { mutableStateOf<PdfDocument?>(null) }
     var openError by remember { mutableStateOf<String?>(null) }
-    var page by remember { mutableIntStateOf(doc.position.page) }
-    var offset by remember { mutableFloatStateOf(doc.position.offset) }
-    var count by remember { mutableIntStateOf(0) }
-    var zoom by remember { mutableFloatStateOf(doc.position.zoom.coerceIn(PDF_MIN_ZOOM, PDF_MAX_ZOOM)) }
+    var position by remember { mutableStateOf(doc.position.normalized()) }
+    val page by remember { derivedStateOf { position.page } }
+    val count = pdf?.pageCount ?: 0
+    val zoom by remember { derivedStateOf { position.zoom } }
+    var viewport by remember { mutableStateOf<PdfViewport?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
     var jumping by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
@@ -74,14 +65,11 @@ internal fun PdfReaderScreen(
     var searching by remember { mutableStateOf(false) }
 
     fun savePosition(leaving: Boolean) {
-        if (count > 0) model.updatePosition(doc.id, ReadingPosition(page, offset, count, zoom), leaving)
+        if (pdf != null) model.updatePosition(doc.id, position, leaving)
     }
 
     fun select(index: Int) {
-        if (index in 0 until count && index != page) {
-            offset = 0f
-            page = index
-        }
+        viewport?.jumpTo(index)
     }
 
     fun cancelSearch() {
@@ -106,8 +94,11 @@ internal fun PdfReaderScreen(
                 PdfDocument(file).use { opened ->
                     require(opened.pageCount > 0) { "此 PDF 没有页面" }
                     withContext(Dispatchers.Main) {
-                        count = opened.pageCount
-                        page = page.coerceIn(0, count - 1)
+                        position = position.copy(
+                            page = position.page.coerceIn(0, opened.pageCount - 1),
+                            count = opened.pageCount,
+                            zoom = position.zoom.coerceIn(PDF_MIN_ZOOM, PDF_MAX_ZOOM)
+                        )
                         pdf = opened
                     }
                     awaitCancellation()
@@ -141,10 +132,10 @@ internal fun PdfReaderScreen(
             if (search == request) searching = false
         }
     }
-    LaunchedEffect(page, offset, count, zoom) {
-        if (count > 0) {
+    LaunchedEffect(doc.id) {
+        snapshotFlow { if (pdf != null) position else null }.collectLatest { current ->
             delay(250)
-            savePosition(leaving = false)
+            if (current != null) model.updatePosition(doc.id, current, leaving = false)
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { savePosition(leaving = false) }
@@ -201,9 +192,9 @@ internal fun PdfReaderScreen(
         },
         bottomBar = {
             if (!fullscreen && !finding && pdf != null) PdfControls(
-                page, count, zoom, ::select,
+                page, count, zoom,
                 jump = { jumping = true },
-                resize = { zoom = it.coerceIn(PDF_MIN_ZOOM, PDF_MAX_ZOOM) },
+                resize = { viewport?.setZoom(it) },
                 fullscreen = { fullscreen = true; finding = false; cancelSearch() }
             )
         }
@@ -214,8 +205,16 @@ internal fun PdfReaderScreen(
             when {
                 error != null -> Text(error, Modifier.align(Alignment.Center).padding(24.dp))
                 document == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> key(document, page) {
-                    PdfPage(document, page, zoom, offset) { offset = it }
+                else -> key(document) {
+                    val background = MaterialTheme.colorScheme.surfaceVariant.toArgb()
+                    AndroidView(
+                        factory = { viewContext ->
+                            PdfViewport(viewContext, document, position) { position = it }.also { viewport = it }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        onRelease = { if (viewport === it) viewport = null },
+                        update = { it.setBackgroundColor(background) }
+                    )
                 }
             }
             if (fullscreen) FilledTonalIconButton(
@@ -230,81 +229,23 @@ internal fun PdfReaderScreen(
 }
 
 @Composable
-private fun PdfPage(document: PdfDocument, page: Int, zoom: Float, offset: Float, scrolled: (Float) -> Unit) {
-    val vertical = rememberScrollState()
-    val horizontal = rememberScrollState()
-    val currentOffset by rememberUpdatedState(offset)
-    val report by rememberUpdatedState(scrolled)
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var error by remember { mutableStateOf(false) }
-    var restoredRange by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(vertical.maxValue) {
-        val range = vertical.maxValue
-        if (range in 1 until Int.MAX_VALUE) vertical.scrollTo((range * currentOffset).roundToInt())
-        restoredRange = range
-    }
-    LaunchedEffect(vertical) {
-        snapshotFlow { Triple(vertical.value, vertical.maxValue, restoredRange) }.collect { (position, range, restored) ->
-            if (range == restored && range in 1 until Int.MAX_VALUE) report(position.toFloat() / range)
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
-        val displayWidth = maxWidth * zoom
-        val pixels = with(LocalDensity.current) { displayWidth.roundToPx().coerceIn(1, 2560) }
-        LaunchedEffect(pixels) {
-            try {
-                if (bitmap != null) delay(140)
-                val image = withContext(Dispatchers.IO) { document.render(page, pixels) }
-                bitmap = image
-                error = image == null
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (_: Exception) {
-                error = true
-            }
-        }
-        val image = bitmap
-        when {
-            error -> Text("无法显示此页", Modifier.align(Alignment.Center).padding(24.dp))
-            image == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else -> {
-                val aspect = image.width.toFloat() / image.height
-                val maximumHeight = with(LocalDensity.current) { 16_000.toDp() }
-                val displayHeight = (displayWidth / aspect).coerceAtMost(maximumHeight)
-                Box(
-                    modifier = Modifier.fillMaxSize().verticalScroll(vertical).horizontalScroll(horizontal),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        remember(image) { image.asImageBitmap() }, "PDF 第 ${page + 1} 页",
-                        Modifier.size(displayHeight * aspect, displayHeight).background(Color.White)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PdfControls(
-    page: Int, count: Int, zoom: Float, select: (Int) -> Unit, jump: () -> Unit,
+    page: Int, count: Int, zoom: Float, jump: () -> Unit,
     resize: (Float) -> Unit, fullscreen: () -> Unit
 ) {
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ select(page - 1) }, enabled = page > 0) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上一页")
-            }
             TextButton(jump, Modifier.weight(1f)) { Text("第 ${page + 1} / $count 页") }
-            IconButton({ select(page + 1) }, enabled = page + 1 < count) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一页")
+            IconButton({ resize(zoom - .25f) }, Modifier.semantics { contentDescription = "缩小" }, enabled = zoom > PDF_MIN_ZOOM) {
+                Text("−", style = MaterialTheme.typography.titleLarge)
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ resize(zoom - .25f) }, enabled = zoom > PDF_MIN_ZOOM) { Text("缩小") }
-            TextButton({ resize(PDF_MIN_ZOOM) }, Modifier.weight(1f)) { Text("${(zoom * 100).roundToInt()}%") }
-            TextButton({ resize(zoom + .25f) }, enabled = zoom < PDF_MAX_ZOOM) { Text("放大") }
+            TextButton({ resize(PDF_MIN_ZOOM) }, Modifier.semantics { contentDescription = "适合宽度" }) {
+                Text("${(zoom * 100).roundToInt()}%")
+            }
+            IconButton({ resize(zoom + .25f) }, Modifier.semantics { contentDescription = "放大" }, enabled = zoom < PDF_MAX_ZOOM) {
+                Text("+", style = MaterialTheme.typography.titleLarge)
+            }
             IconButton(fullscreen) { Icon(ReaderIcons.expand, "沉浸阅读") }
         }
     }

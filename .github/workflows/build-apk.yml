@@ -125,7 +125,7 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
           tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p build/dist
-          apk=build/dist/JingYue-2.0.0-android.apk
+          apk=build/dist/JingYue-2.1.0-android.apk
           "$tools/apksigner" sign --ks "$store" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
@@ -198,12 +198,12 @@ jobs:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
           mkdir -p build/dist
-          cp app/build/outputs/apk/release/app-release.apk build/dist/JingYue-2.0.0-android.apk
-          python qa/verify_apk.py build/dist/JingYue-2.0.0-android.apk --build-tools "$ANDROID_HOME/build-tools/35.0.0" --cert-sha256 "$ANDROID_CERT_SHA256"
+          cp app/build/outputs/apk/release/app-release.apk build/dist/JingYue-2.1.0-android.apk
+          python qa/verify_apk.py build/dist/JingYue-2.1.0-android.apk --build-tools "$ANDROID_HOME/build-tools/35.0.0" --cert-sha256 "$ANDROID_CERT_SHA256"
       - uses: actions/upload-artifact@v4
         with:
-          name: JingYue-2.0.0-android-candidate
-          path: build/dist/JingYue-2.0.0-android.apk*
+          name: JingYue-2.1.0-android-candidate
+          path: build/dist/JingYue-2.1.0-android.apk*
           if-no-files-found: error
 
   windows-candidate:
@@ -235,9 +235,9 @@ jobs:
           ./desktop/package.ps1 -Gradle $gradle -Jdk $env:JAVA_HOME
       - name: Verify installer and report SHA-256
         shell: pwsh
-        run: ./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.0.1-x64.exe
+        run: ./qa/verify_windows_installer.ps1 ./build/dist/JingYue-2.1.0-x64.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: JingYue-2.0.1-windows-x64-candidate
-          path: build/dist/JingYue-2.0.1-x64.exe*
+          name: JingYue-2.1.0-windows-x64-candidate
+          path: build/dist/JingYue-2.1.0-x64.exe*
           if-no-files-found: error

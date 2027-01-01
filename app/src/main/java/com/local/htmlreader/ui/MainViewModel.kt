@@ -117,6 +117,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePin(id: String) = perform { repository.togglePin(id) }
     fun deleteDocument(id: String) = perform {
         repository.deleteDocument(id)
+        android.webkit.WebStorage.getInstance().deleteOrigin(com.local.htmlreader.web.documentOrigin(id))
         message.value = "已移出书架"
     }
 

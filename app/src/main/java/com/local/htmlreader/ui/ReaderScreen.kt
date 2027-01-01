@@ -36,7 +36,6 @@ import kotlin.math.roundToInt
 
 private enum class Panel { FIND, APPEARANCE, OUTLINE, FULLSCREEN }
 private const val PAGED_TEXT_BYTES = 2 * 1024 * 1024
-private const val PAGED_HTML_BYTES = 4 * 1024 * 1024
 
 @Composable
 fun ReaderScreen(
@@ -59,7 +58,8 @@ private fun WebReaderScreen(
     model: MainViewModel, immersive: (Boolean) -> Unit
 ) {
     val paged = when (doc.format) {
-        DocumentFormat.HTML -> doc.fileSizeBytes > PAGED_HTML_BYTES
+        // HTML is one live document. Cutting it breaks styles, IDs and scripts at the end.
+        DocumentFormat.HTML -> false
         DocumentFormat.TEXT, DocumentFormat.MARKDOWN -> doc.fileSizeBytes > PAGED_TEXT_BYTES
         DocumentFormat.EPUB, DocumentFormat.DOCX, DocumentFormat.XLSX, DocumentFormat.PPTX -> true
         else -> false

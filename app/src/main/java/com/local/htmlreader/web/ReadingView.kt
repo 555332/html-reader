@@ -13,6 +13,11 @@ import kotlinx.serialization.json.Json
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.util.UUID
+
+// Paths alone share the same localStorage. Keep one stable, isolated origin per shelf entry.
+internal fun documentOrigin(id: String) =
+    "https://${UUID.nameUUIDFromBytes(id.toByteArray())}.appassets.androidplatform.net"
 
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 internal class ReadingView(
@@ -25,7 +30,8 @@ internal class ReadingView(
     private val report: (Float) -> Unit,
     private val persist: (Float, Boolean) -> Unit
 ) : WebView(context) {
-    private val page = "https://appassets.androidplatform.net/library/${doc.sandboxRelPath}"
+    private val original = doc.format == DocumentFormat.HTML && html == null
+    private val page = "${documentOrigin(doc.id)}/index.html"
     private val source = File(root, doc.sandboxRelPath)
     private val encoding = if (html != null || doc.format != DocumentFormat.HTML) "UTF-8" else null
     private var theme = initial.themeMode
@@ -45,7 +51,7 @@ internal class ReadingView(
     init {
         settings.apply {
             javaScriptEnabled = true
-            domStorageEnabled = false
+            domStorageEnabled = original
             builtInZoomControls = true
             displayZoomControls = false
             loadWithOverviewMode = true

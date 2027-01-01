@@ -186,7 +186,7 @@ class DocumentRepository(private val context: Context) {
         val doc = records[id] ?: return@locked
         if (ratio.isFinite()) {
             val value = ratio.coerceIn(0f, 1f)
-            if (doc.scrollProgress != value) {
+            if (doc.scrollProgress != value || doc.position.count > 1) {
                 index.progress(id, value)
                 records[id] = doc.copy(scrollProgress = value, position = ReadingPosition(offset = value))
             }

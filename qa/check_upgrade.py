@@ -80,4 +80,4 @@ after = snapshot("after", 2)
 print("SQLite v2 ID, mirror, scroll, digest", after)
 assert before[2] > 0, "Expected nonzero old progress"
 assert before == after, "Changed shelf data"
-print("PASS 1.1.0 -> 2.0.0 with matching runner debug key, offline content and nonzero progress retained")
+print("PASS 1.1.0 -> 2.1.0 with matching runner debug key, offline content and nonzero progress retained")

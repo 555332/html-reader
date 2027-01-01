@@ -43,9 +43,9 @@ def main():
     print("Verified minSdk=35 targetSdk=37")
     package_line = next((line for line in metadata.splitlines() if line.startswith("package: ")), "")
     package = dict(re.findall(r"(\w+)='([^']*)'", package_line))
-    expected_package = {"name": "com.local.htmlreader", "versionCode": "3", "versionName": "2.0.0"}
+    expected_package = {"name": "com.local.htmlreader", "versionCode": "4", "versionName": "2.1.0"}
     if any(package.get(key) != value for key, value in expected_package.items()):
-        raise SystemExit(f"APK package identity differs from release 2.0.0: {package_line}")
+        raise SystemExit(f"APK package identity differs from release 2.1.0: {package_line}")
     with args.apk.open("rb") as stream:
         digest = file_digest(stream, "sha256").hexdigest()
     args.apk.with_suffix(args.apk.suffix + ".sha256").write_text(f"{digest}  {args.apk.name}\n", encoding="ascii")

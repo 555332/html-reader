@@ -9,12 +9,19 @@ import java.util.stream.Stream;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
+import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.SnapshotParameters;
+import javafx.scene.canvas.Canvas;
 import javafx.scene.control.*;
-import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.PickResult;
+import javafx.scene.input.ScrollEvent;
+import javafx.scene.input.ZoomEvent;
+import javafx.scene.paint.Color;
 import javafx.scene.web.WebView;
 import javafx.stage.Window;
 
@@ -39,7 +46,17 @@ class WindowsReaderSmoke {
                 if (resume) {
                     fx(() -> { click("继续阅读"); return null; });
                     await("restored PDF page and zoom", () -> renderedPdf("141", true));
-                    System.out.println("PASS restart continued PDF at page 141 and 120% zoom");
+                    double restoredY = fx(() -> pdfVertical().getValue());
+                    double pageStartY = fx(() -> {
+                        input("跳转到页码", "140");
+                        input("跳转到页码", "141");
+                        return pdfVertical().getValue();
+                    });
+                    if (Math.abs(restoredY - pageStartY - 64) > 2) {
+                        throw new AssertionError("PDF restart did not restore the saved page offset");
+                    }
+                    fx(() -> { scrollPdf(-64, false); return null; });
+                    System.out.println("PASS restart continued PDF at page 141, saved page offset and 120% zoom");
                 } else {
                     verify();
                 }
@@ -81,6 +98,7 @@ class WindowsReaderSmoke {
         for (String filename : new String[] {"sample.pdf", "scan.pdf", "large.pdf"}) {
             open(filename);
             await(filename + " rendered bitmap", () -> renderedPdf("1", false));
+            if (filename.equals("sample.pdf")) verifyPdfGestures();
             if (filename.equals("scan.pdf")) {
                 fx(() -> { find("搜索全文", "Review"); return null; });
                 await("scan search status", () -> node(Label.class, l -> l.getText().equals("未找到可搜索文字")) != null);
@@ -89,18 +107,59 @@ class WindowsReaderSmoke {
                 await("PDF 160 page count", () -> node(Label.class, l -> l.getText().equals("/ 160")) != null);
                 fx(() -> { input("跳转到页码", "140"); return null; });
                 await("PDF jump and bitmap", () -> renderedPdf("140", false));
-                double initialWidth = fx(() -> node(ImageView.class, n -> n.getImage() != null).getImage().getWidth());
+                int initialWidth = fx(WindowsReaderSmoke::visiblePaperWidth);
                 fx(() -> { click("+"); return null; });
-                await("PDF zoom and larger bitmap", () -> renderedPdf("140", true)
-                    && node(ImageView.class, n -> n.getImage() != null).getImage().getWidth() > initialWidth);
+                await("PDF zoom and wider page", () -> renderedPdf("140", true) && visiblePaperWidth() > initialWidth);
                 fx(() -> { find("搜索全文", "River survey 0141"); return null; });
                 await("PDF text search and bitmap", () -> renderedPdf("141", true)
                     && node(Label.class, l -> l.getText().startsWith("第 141 页") && l.getText().contains("0141")) != null);
-                System.out.println("PASS Large PDF 160 pages, jump to 140, 120% larger bitmap, search to 141");
+                double pageStartY = fx(() -> pdfVertical().getValue());
+                fx(() -> { scrollPdf(-64, false); return null; });
+                await("PDF page offset changed without page jump", () -> pdfPageNumber().equals("141")
+                    && Math.abs(pdfVertical().getValue() - pageStartY - 64) < 1);
+                System.out.println("PASS Large PDF 160 pages, jump to 140, 120% zoom, search to 141 and page offset");
             }
             System.out.println("PASS PDF bitmap " + filename);
             if (!filename.equals("large.pdf")) back();
         }
+    }
+
+    static void verifyPdfGestures() throws Exception {
+        fx(() -> {
+            scrollPdf(-44, false);
+            if (!pdfPageNumber().equals("1") || pdfVertical().getValue() < 40) {
+                throw new AssertionError("Wheel must scroll within a PDF page before changing pages");
+            }
+            scrollPdf(13, true);
+            return null;
+        });
+        await("Ctrl-wheel fractional zoom", () -> node(Button.class, b -> b.getText().equals("103%")) != null);
+        fx(() -> {
+            click("103%");
+            var canvas = pdfCanvas();
+            var center = canvas.localToScene(canvas.getWidth() / 2, canvas.getHeight() / 2);
+            canvas.fireEvent(new ZoomEvent(ZoomEvent.ZOOM, center.getX(), center.getY(), 0, 0,
+                false, false, false, false, true, false, 1.13, 1.13,
+                new PickResult(canvas, center.getX(), center.getY())));
+            return null;
+        });
+        await("pinch fractional zoom", () -> node(Button.class, b -> b.getText().equals("113%")) != null);
+        fx(() -> {
+            click("113%");
+            for (int step = 0; step < 80 && pdfPageNumber().equals("1"); step++) scrollPdf(-40, false);
+            return null;
+        });
+        await("wheel crossed into the next rendered PDF page", () -> renderedPdf("2", false));
+        System.out.println("PASS PDF continuous wheel scroll, Ctrl-wheel zoom and pinch zoom");
+    }
+
+    static void scrollPdf(double deltaY, boolean controlDown) {
+        var canvas = pdfCanvas();
+        var center = canvas.localToScene(canvas.getWidth() / 2, canvas.getHeight() / 2);
+        canvas.fireEvent(new ScrollEvent(ScrollEvent.SCROLL, center.getX(), center.getY(), 0, 0,
+            false, controlDown, false, false, false, false, 0, deltaY, 0, deltaY,
+            ScrollEvent.HorizontalTextScrollUnits.NONE, 0, ScrollEvent.VerticalTextScrollUnits.NONE, 0, 0,
+            new PickResult(canvas, center.getX(), center.getY())));
     }
 
     static void open(String name) throws Exception {
@@ -122,13 +181,58 @@ class WindowsReaderSmoke {
     }
 
     static boolean renderedPdf(String pageNumber, boolean zoomed) {
-        var input = node(TextField.class, n -> "跳转到页码".equals(n.getAccessibleText()));
         var spinner = node(ProgressIndicator.class, n -> true);
-        var image = node(ImageView.class, n -> n.getImage() != null);
-        return input != null && input.getText().equals(pageNumber)
+        return pdfPageNumber().equals(pageNumber)
             && spinner != null && !spinner.isVisible()
-            && image != null && image.getImage().getWidth() >= 400
+            && pdfCanvas() != null && hasPdfInk()
             && (!zoomed || node(Button.class, b -> b.getText().equals("120%")) != null);
+    }
+
+    static String pdfPageNumber() {
+        var input = node(TextField.class, n -> "跳转到页码".equals(n.getAccessibleText()));
+        return input == null ? "" : input.getText();
+    }
+
+    static Canvas pdfCanvas() {
+        return node(Canvas.class, canvas -> canvas.getParent().getStyleClass().contains("pdf-scroll"));
+    }
+
+    static ScrollBar pdfVertical() {
+        return node(ScrollBar.class, bar -> bar.getOrientation() == Orientation.VERTICAL
+            && bar.getParent().getStyleClass().contains("pdf-scroll"));
+    }
+
+    static WritableImage pdfSnapshot() {
+        var params = new SnapshotParameters();
+        params.setFill(Color.TRANSPARENT);
+        return pdfCanvas().snapshot(params, null);
+    }
+
+    static boolean hasPdfInk() {
+        var image = pdfSnapshot();
+        var pixels = image.getPixelReader();
+        int ink = 0;
+        for (int y = 3; y < image.getHeight() - 2; y += 3) {
+            for (int x = 3; x < image.getWidth() - 2; x += 3) {
+                int pixel = pixels.getArgb(x, y);
+                if ((pixel >>> 24) > 127 && (pixel & 0xFFFFFF) < 0x666666 && ++ink > 8) return true;
+            }
+        }
+        return false;
+    }
+
+    static int visiblePaperWidth() {
+        var image = pdfSnapshot();
+        var pixels = image.getPixelReader();
+        int longest = 0;
+        for (int y : new int[] {9, 33, 57}) {
+            int opaque = 0;
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((pixels.getArgb(x, y) >>> 24) > 127) opaque++;
+            }
+            longest = Math.max(longest, opaque);
+        }
+        return longest;
     }
 
     static String body() {

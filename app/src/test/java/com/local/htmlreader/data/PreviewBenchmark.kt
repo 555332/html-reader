@@ -18,6 +18,10 @@ class PreviewBenchmark {
         for ((name, format) in previewFormats) {
             val source = root.resolve(name)
             assertEquals(name, format, DocumentFormat.detect(name))
+            if (format == DocumentFormat.HTML) {
+                assertTrue(source.readBytes().contentEquals(store(source, format).readBytes()))
+                continue
+            }
             PreviewBook.open(store(source, format), format).use { book ->
                 assertTrue(name, book.sections.isNotEmpty())
                 if (format in paginatedFormats) assertEquals(name, 2, book.sections.size)
@@ -51,7 +55,7 @@ class PreviewBenchmark {
         val root = fixtureRoot()
         println("preview-benchmark process=android-unit-test-jvm java=${System.getProperty("java.version")} " +
             "os=${System.getProperty("os.name")} arch=${System.getProperty("os.arch")}")
-        for ((name, format) in previewFormats) {
+        for ((name, format) in previewFormats.filterValues { it != DocumentFormat.HTML }) {
             val source = root.resolve(name)
             val mirror = store(source, format)
             val inputBytes = source.length()

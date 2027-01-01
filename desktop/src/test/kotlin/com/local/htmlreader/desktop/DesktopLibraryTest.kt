@@ -28,6 +28,8 @@ class DesktopLibraryTest {
             assertTrue(document.fileName, stored.isFile)
             if (document.format == DocumentFormat.PDF) {
                 PdfBook(stored).use { assertEquals(2, it.pageCount) }
+            } else if (document.format == DocumentFormat.HTML) {
+                assertTrue(fixtures.resolve(document.fileName).readBytes().contentEquals(stored.readBytes()))
             } else {
                 PreviewBook.open(stored, document.format).use { book ->
                     val rendered = book.sections.indices.joinToString("\n") { book.html(it) }

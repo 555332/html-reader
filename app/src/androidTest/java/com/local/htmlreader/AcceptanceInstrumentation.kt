@@ -10,6 +10,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -91,6 +93,8 @@ class AcceptanceInstrumentation : Instrumentation() {
         expectWebOffset()
         backToShelf()
 
+        interactiveHtml()
+
         open("sample.epub")
         expectBody("First section")
         await("embedded EPUB image") {
@@ -126,9 +130,48 @@ class AcceptanceInstrumentation : Instrumentation() {
         backToShelf()
     }
 
+    private fun interactiveHtml() {
+        open("interactive-large.html")
+        expectBody("Interactive large fixture")
+        expectBody("Interactive end marker")
+        await("original HTML styles") {
+            javascript("""
+                (() => {
+                    const style = getComputedStyle(document.getElementById('fixture-increment'));
+                    return style.letterSpacing === '2px' && style.outlineStyle === 'solid';
+                })()
+            """.trimIndent()) == "true"
+        }
+        await("inline script beyond 5 MiB") {
+            javascript("document.getElementById('fixture-tail').dataset.scriptRan === 'yes'") == "true"
+        }
+        check(find("下一页", exact = true) == null) { "The large HTML fixture was paginated" }
+        val initialCount = checkNotNull(webClickCount()) { "The HTML script could not read its localStorage counter" }
+        click("Increment fixture counter")
+        val savedCount = initialCount + 1
+        await("HTML click handler updates the counter") { webClickCount() == savedCount }
+        backToShelf()
+
+        click("继续阅读")
+        expectBody("Interactive large fixture")
+        await("HTML localStorage survives reopening") { webClickCount() == savedCount }
+        backToShelf()
+
+        open("interactive-companion.html")
+        expectBody("Interactive companion fixture")
+        await("the second HTML document starts with independent localStorage") { webClickCount() == 0 }
+        backToShelf()
+    }
+
+    private fun webClickCount() = javascript(
+        "Number(document.getElementById('fixture-count')?.textContent)"
+    )?.toIntOrNull()
+
     private fun pdfReaders() {
         open("sample.pdf")
-        expectPdfPage(1)
+        jumpPdfPage(1, 2)
+        pdfZoom()?.takeIf { it != 100 }?.let { click("$it%") }
+        expect("100%")
         click("查找 PDF 文字")
         enter("Review marker")
         click("查找")
@@ -137,12 +180,18 @@ class AcceptanceInstrumentation : Instrumentation() {
         expect("第 2 页含有匹配文字")
         expectPdfPage(2)
         click("关闭查找")
+        expectPdfPosition(2, 2)
         click("放大")
         expect("125%")
         backToShelf()
         click("继续阅读")
         expectPdfPage(2)
         expect("125%")
+        pinchPdf(2, from = 0.14f, to = 0.34f)
+        await("pinching out increases PDF zoom") { (pdfZoom() ?: 0) >= 150 }
+        val enlarged = checkNotNull(pdfZoom())
+        pinchPdf(2, from = 0.34f, to = 0.14f)
+        await("pinching in decreases PDF zoom") { pdfZoom()?.let { it <= enlarged - 20 } == true }
         backToShelf()
 
         open("scan.pdf")
@@ -160,16 +209,132 @@ class AcceptanceInstrumentation : Instrumentation() {
         }
         check(pages >= 3) { "Generate acceptance assets with at least three large PDF pages" }
         open("large.pdf")
-        expectPdfPage(1)
-        click("第 1 / $pages 页")
-        enter(pages.toString())
-        click("跳转")
-        expectPdfPage(pages)
+        jumpPdfPage(1, pages)
+        val scrolledPage = swipeToFollowingPdfPage(pages)
+        backToShelf()
+        click("继续阅读")
+        expectPdfPosition(scrolledPage, pages)
+
+        jumpPdfPage(pages, pages)
         assertPdfInk(pages)
         backToShelf()
         click("继续阅读")
-        expectPdfPage(pages)
+        expectPdfPosition(pages, pages)
         backToShelf()
+    }
+
+    private fun jumpPdfPage(page: Int, count: Int) {
+        var current: Int? = null
+        await("PDF page indicator") {
+            current = pdfPosition(count)
+            current != null
+        }
+        if (current != page) {
+            click("第 $current / $count 页")
+            enter(page.toString())
+            click("跳转")
+        }
+        expectPdfPosition(page, count)
+    }
+
+    private fun expectPdfPosition(page: Int, count: Int) {
+        expect("第 $page / $count 页")
+        expectPdfPage(page)
+    }
+
+    private fun pdfPosition(count: Int): Int? {
+        val label = Regex("""第 (\d+) / $count 页""")
+        val text = findNode { label.matches(it.text.orEmpty()) }?.text ?: return null
+        return label.matchEntire(text)?.groupValues?.get(1)?.toIntOrNull()
+    }
+
+    private fun pdfZoom() = findNode { zoomLabel.matches(it.text.orEmpty()) }
+        ?.text?.toString()?.removeSuffix("%")?.toIntOrNull()
+
+    private fun swipeToFollowingPdfPage(count: Int): Int {
+        val bounds = pdfPageBounds(1)
+        val x = bounds.exactCenterX()
+        val startY = bounds.top + bounds.height() * 0.82f
+        val endY = bounds.top + bounds.height() * 0.18f
+        var sawAdjacentPages = adjacentPdfPagesVisible()
+        repeat(12) {
+            touchGesture(TouchPath(x, startY, x, endY))
+            waitForIdleSync()
+            sawAdjacentPages = sawAdjacentPages || adjacentPdfPagesVisible()
+            val page = pdfPosition(count)
+            if (page != null && page > 1) {
+                check(sawAdjacentPages) { "The PDF did not show pages 1 and 2 together while scrolling" }
+                expectPdfPosition(page, count)
+                return page
+            }
+        }
+        error("Swiping the PDF did not advance beyond page 1")
+    }
+
+    private fun adjacentPdfPagesVisible() =
+        find("PDF 第 1 页", exact = true)?.isVisibleToUser == true &&
+            find("PDF 第 2 页", exact = true)?.isVisibleToUser == true
+
+    private fun pinchPdf(page: Int, from: Float, to: Float) {
+        val bounds = pdfPageBounds(page)
+        val x = bounds.exactCenterX()
+        val y = bounds.exactCenterY()
+        val width = bounds.width()
+        touchGesture(
+            TouchPath(x - width * from, y, x - width * to, y),
+            TouchPath(x + width * from, y, x + width * to, y)
+        )
+    }
+
+    private fun pdfPageBounds(page: Int): Rect {
+        val bounds = Rect()
+        await("visible bounds of PDF page $page") {
+            val node = find("PDF 第 $page 页", exact = true) ?: return@await false
+            node.getBoundsInScreen(bounds)
+            node.isVisibleToUser && bounds.width() > 80 && bounds.height() > 80
+        }
+        return bounds
+    }
+
+    private data class TouchPath(val startX: Float, val startY: Float, val endX: Float, val endY: Float)
+
+    private fun touchGesture(vararg paths: TouchPath) {
+        val properties = Array(paths.size) { index ->
+            MotionEvent.PointerProperties().apply { id = index; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        }
+        val coordinates = Array(paths.size) {
+            MotionEvent.PointerCoords().apply { pressure = 1f; size = 1f }
+        }
+        val downTime = SystemClock.uptimeMillis()
+        fun send(action: Int, count: Int, progress: Float) {
+            for (index in 0 until count) {
+                val path = paths[index]
+                coordinates[index].x = path.startX + (path.endX - path.startX) * progress
+                coordinates[index].y = path.startY + (path.endY - path.startY) * progress
+            }
+            val event = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), action, count, properties, coordinates,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+            )
+            try {
+                check(uiAutomation.injectInputEvent(event, true)) { "Could not inject PDF touch action $action" }
+            } finally {
+                event.recycle()
+            }
+        }
+
+        val secondPointer = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        send(MotionEvent.ACTION_DOWN, 1, 0f)
+        if (paths.size == 2) send(MotionEvent.ACTION_POINTER_DOWN or secondPointer, 2, 0f)
+        for (step in 1..18) {
+            SystemClock.sleep(24)
+            send(MotionEvent.ACTION_MOVE, paths.size, step / 18f)
+        }
+        // Hold the final position so the swipe tests scrolling without a fling.
+        SystemClock.sleep(120)
+        send(MotionEvent.ACTION_MOVE, paths.size, 1f)
+        if (paths.size == 2) send(MotionEvent.ACTION_POINTER_UP or secondPointer, 2, 1f)
+        send(MotionEvent.ACTION_UP, 1, 1f)
     }
 
     private fun open(name: String) {
@@ -294,6 +459,7 @@ class AcceptanceInstrumentation : Instrumentation() {
 
     private companion object {
         val whitespace = Regex("\\s+")
+        val zoomLabel = Regex("""\d+%""")
         const val bodyText = "document.body ? document.body.textContent : ''"
         const val javaClassName = "com.local.htmlreader.AcceptanceInstrumentation"
     }

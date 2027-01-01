@@ -18,7 +18,7 @@ echo "Android reader acceptance API $sdk"
 test "$sdk" -ge 35
 
 adb logcat -c
-release=build/dist/JingYue-2.0.0-android.apk
+release=build/dist/JingYue-2.1.0-android.apk
 package=com.local.htmlreader
 if [[ -f "$release" ]]; then
     # Disposable CI emulator only. The fixture provider has its own test package.
