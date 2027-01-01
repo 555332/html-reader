@@ -27,6 +27,7 @@ import javafx.stage.Window;
 
 class WindowsReaderSmoke {
     static volatile Throwable failure;
+    static final double PDF_WHEEL_DISTANCE = 64 * 1.65;
 
     public static void main(String[] args) {
         boolean resume = args[0].equals("resume");
@@ -52,7 +53,7 @@ class WindowsReaderSmoke {
                         input("跳转到页码", "141");
                         return pdfVertical().getValue();
                     });
-                    if (Math.abs(restoredY - pageStartY - 64) > 2) {
+                    if (Math.abs(restoredY - pageStartY - PDF_WHEEL_DISTANCE) > 2) {
                         throw new AssertionError("PDF restart did not restore the saved page offset");
                     }
                     fx(() -> { scrollPdf(-64, false); return null; });
@@ -86,6 +87,7 @@ class WindowsReaderSmoke {
                 await(filename + " actual second section", () -> body().contains("Second section") && body().contains("第二节"));
             }
             if (ext.equals("html")) {
+                verifyLongPageClipping();
                 fx(() -> { find("搜索当前内容", "white egret"); return null; });
                 await("web search selects text", () -> {
                     var web = node(WebView.class, n -> true);
@@ -116,7 +118,7 @@ class WindowsReaderSmoke {
                 double pageStartY = fx(() -> pdfVertical().getValue());
                 fx(() -> { scrollPdf(-64, false); return null; });
                 await("PDF page offset changed without page jump", () -> pdfPageNumber().equals("141")
-                    && Math.abs(pdfVertical().getValue() - pageStartY - 64) < 1);
+                    && Math.abs(pdfVertical().getValue() - pageStartY - PDF_WHEEL_DISTANCE) < 1);
                 System.out.println("PASS Large PDF 160 pages, jump to 140, 120% zoom, search to 141 and page offset");
             }
             System.out.println("PASS PDF bitmap " + filename);
@@ -124,15 +126,33 @@ class WindowsReaderSmoke {
         }
     }
 
+    static void verifyLongPageClipping() throws Exception {
+        var engine = fx(() -> node(WebView.class, n -> true).getEngine());
+        fx(() -> engine.executeScript("""
+            window.longBox = document.createElement('div');
+            longBox.style.cssText = 'height:250000px;overflow-x:hidden;border-radius:12px';
+            window.card = document.createElement('div');
+            card.style.cssText = 'height:80px;overflow:hidden;border-radius:6px';
+            longBox.appendChild(card);
+            document.body.appendChild(longBox);
+            """));
+        await("only the tall rounded clip is flattened", () -> Boolean.TRUE.equals(engine.executeScript("""
+            getComputedStyle(longBox).borderTopLeftRadius === '0px' &&
+            getComputedStyle(longBox).overflowX === 'hidden' &&
+            getComputedStyle(card).borderTopLeftRadius === '6px'
+            """)));
+        fx(() -> engine.executeScript("longBox.style.height = '120px'"));
+        await("short quiz card recovers its corners", () -> Boolean.TRUE.equals(engine.executeScript(
+            "getComputedStyle(longBox).borderTopLeftRadius === '12px'")));
+        fx(() -> engine.executeScript("longBox.remove()"));
+        System.out.println("PASS long HTML clipping and short card restoration");
+    }
+
     static void verifyPdfGestures() throws Exception {
-        fx(() -> {
-            scrollPdf(-44, false);
-            if (!pdfPageNumber().equals("1") || pdfVertical().getValue() < 40) {
-                throw new AssertionError("Wheel must scroll within a PDF page before changing pages");
-            }
-            scrollPdf(13, true);
-            return null;
-        });
+        fx(() -> { scrollPdf(-44, false); return null; });
+        await("wheel scroll within one PDF page", () -> pdfPageNumber().equals("1")
+            && Math.abs(pdfVertical().getValue() - 44 * 1.65) < 1);
+        fx(() -> { scrollPdf(13, true); return null; });
         await("Ctrl-wheel fractional zoom", () -> node(Button.class, b -> b.getText().equals("103%")) != null);
         fx(() -> {
             click("103%");
@@ -144,11 +164,13 @@ class WindowsReaderSmoke {
             return null;
         });
         await("pinch fractional zoom", () -> node(Button.class, b -> b.getText().equals("113%")) != null);
-        fx(() -> {
-            click("113%");
-            for (int step = 0; step < 80 && pdfPageNumber().equals("1"); step++) scrollPdf(-40, false);
-            return null;
-        });
+        fx(() -> { click("113%"); return null; });
+        // Let the animation advance between notches. Queuing them all within
+        // one pulse overshoots the text at the top of the second page.
+        for (int step = 0; step < 80 && fx(() -> pdfPageNumber().equals("1")); step++) {
+            fx(() -> { scrollPdf(-40, false); return null; });
+            Thread.sleep(60);
+        }
         await("wheel crossed into the next rendered PDF page", () -> renderedPdf("2", false));
         System.out.println("PASS PDF continuous wheel scroll, Ctrl-wheel zoom and pinch zoom");
     }

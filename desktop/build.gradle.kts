@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-version = "2.1.2"
+version = "2.1.4"
 
 application {
     applicationName = "JingYue"

@@ -9,7 +9,7 @@ import javafx.animation.Timeline
 import javafx.application.Platform
 import javafx.collections.FXCollections
 import javafx.concurrent.Worker
-import javafx.event.EventDispatcher
+import javafx.beans.property.BooleanProperty
 import javafx.geometry.Insets
 import javafx.geometry.Pos
 import javafx.scene.control.ComboBox
@@ -26,7 +26,6 @@ import javafx.scene.layout.Priority
 import javafx.scene.layout.StackPane
 import javafx.scene.layout.VBox
 import javafx.scene.web.WebView
-import javafx.stage.Stage
 import javafx.util.Duration
 import javafx.util.StringConverter
 import kotlinx.serialization.json.JsonPrimitive
@@ -41,7 +40,7 @@ internal class ReaderPane(
     private val document: HtmlDocument,
     private val file: File,
     private val io: ExecutorService,
-    private val window: Stage,
+    private val immersive: BooleanProperty,
     private val goBack: () -> Unit,
     private val save: (ReadingPosition) -> Unit
 ) : BorderPane() {
@@ -51,8 +50,9 @@ internal class ReaderPane(
     private var pdfOffset = 0.0
     private val pdfView = if (isPdf) ContinuousPdfView(io, ::onPdfPositionChanged) else null
     private val viewport = StackPane(checkNotNull(pdfView ?: web))
+    private val wheel = WheelMotion(viewport)
     private val exitFullScreen = styledButton("退出全屏   Esc", "exit-fullscreen") {
-        window.isFullScreen = false
+        immersive.set(false)
     }.apply {
         isVisible = false
         isFocusTraversable = false
@@ -102,7 +102,7 @@ internal class ReaderPane(
     private val status = Label().apply { styleClass.add("muted") }
     private val searchIo = Executors.newSingleThreadExecutor { Thread(it, "静阅 PDF 搜索").apply { isDaemon = true } }
     private val searchRequest = AtomicInteger()
-    private val persistTimer = Timeline(KeyFrame(Duration.seconds(1.0), { persist() })).apply {
+    private val persistTimer = Timeline(KeyFrame(Duration.seconds(1.0), { if (!wheel.active) persist() })).apply {
         cycleCount = Timeline.INDEFINITE
     }
     private var openPdf: PdfBook? = null
@@ -133,7 +133,7 @@ internal class ReaderPane(
             styledButton("全屏  F11", "quiet") { toggleFullScreen() }).apply {
             alignment = Pos.CENTER_LEFT
             styleClass.add("topbar")
-            visibleProperty().bind(window.fullScreenProperty().not())
+            visibleProperty().bind(immersive.not())
             managedProperty().bind(visibleProperty())
         }
         top = VBox(bar, searchRow)
@@ -147,11 +147,11 @@ internal class ReaderPane(
             managedProperty().bind(visibleProperty())
         }
         pageInput.focusedProperty().addListener { _, _, focused ->
-            if (!focused && window.isFullScreen) bottom.isVisible = false
+            if (!focused && immersive.get()) bottom.isVisible = false
         }
         viewport.children.addAll(spinner, notice, exitFullScreen)
         addEventFilter(MouseEvent.MOUSE_MOVED) { event ->
-            if (window.isFullScreen) {
+            if (immersive.get()) {
                 val nearCenter = kotlin.math.abs(event.sceneX - width / 2) < 90
                 val edge = if (exitFullScreen.isVisible) 60.0 else 6.0
                 exitFullScreen.isVisible = nearCenter && event.sceneY < edge && !searchRow.isVisible
@@ -162,28 +162,9 @@ internal class ReaderPane(
         StackPane.setMargin(notice, Insets(20.0))
         notice.isVisible = false
         spinner.isMouseTransparent = true
-        // Scale the native event once, before WebKit picks the scrollable element
-        // under the pointer. This also keeps PDF scrolling and nested sidebars in sync.
-        val dispatch = viewport.eventDispatcher
-        viewport.eventDispatcher = EventDispatcher { event, tail ->
-            val adjusted = if (event is ScrollEvent && event.eventType == ScrollEvent.SCROLL &&
-                event.deltaY != 0.0 && !event.isDirect && !event.isInertia && event.touchCount == 0 &&
-                !event.isShortcutDown && !event.isShiftDown && !event.isAltDown && !event.isMetaDown
-            ) {
-                ScrollEvent(
-                    event.source, event.target, ScrollEvent.SCROLL,
-                    event.sceneX, event.sceneY, event.screenX, event.screenY,
-                    event.isShiftDown, event.isControlDown, event.isAltDown, event.isMetaDown,
-                    event.isDirect, event.isInertia, event.deltaX, event.deltaY * WHEEL_SPEED,
-                    event.totalDeltaX, event.totalDeltaY * WHEEL_SPEED,
-                    event.textDeltaXUnits, event.textDeltaX, event.textDeltaYUnits,
-                    event.textDeltaY * WHEEL_SPEED, event.touchCount, event.pickResult
-                )
-            } else event
-            dispatch.dispatchEvent(adjusted, tail)
-        }
         addEventFilter(ScrollEvent.SCROLL) { event ->
             if (!isPdf && event.isShortcutDown && event.deltaY != 0.0) {
+                wheel.cancel()
                 changeZoom(if (event.deltaY > 0) zoom * ZOOM_STEP else zoom / ZOOM_STEP)
                 event.consume()
             }
@@ -305,6 +286,7 @@ internal class ReaderPane(
     }
 
     private fun goToPage(index: Int) {
+        wheel.cancel()
         val target = index.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         if (pageCount != 0 && page != target) {
             persist()
@@ -389,6 +371,7 @@ internal class ReaderPane(
     }
 
     private fun changeZoom(requested: Double) {
+        wheel.cancel()
         if (!ready) return
         val newZoom = requested.coerceIn(MIN_ZOOM, MAX_ZOOM)
         if (newZoom == zoom) return
@@ -439,10 +422,11 @@ internal class ReaderPane(
 
     private fun toggleFullScreen() {
         if (searchRow.isVisible) hideSearch()
-        window.isFullScreen = !window.isFullScreen
+        immersive.set(!immersive.get())
     }
 
     fun fullScreenChanged(active: Boolean) {
+        wheel.cancel()
         exitFullScreen.isVisible = false
         bottom.isVisible = !active
         if (!searchRow.isVisible) viewport.children.first().requestFocus()
@@ -562,8 +546,8 @@ internal class ReaderPane(
                 focusText(pageInput)
             }
             event.code == KeyCode.ESCAPE && searchRow.isVisible -> hideSearch()
-            event.code == KeyCode.ESCAPE && window.isFullScreen && pageInput.isFocused -> pdfView?.requestFocus()
-            event.code == KeyCode.ESCAPE && window.isFullScreen -> window.isFullScreen = false
+            event.code == KeyCode.ESCAPE && immersive.get() && pageInput.isFocused -> pdfView?.requestFocus()
+            event.code == KeyCode.ESCAPE && immersive.get() -> immersive.set(false)
             scene?.focusOwner is TextField || scene?.focusOwner is ComboBox<*> -> return false
             originalUrl != null -> return false
             event.code == KeyCode.LEFT -> goToPage(page - 1)
@@ -578,6 +562,7 @@ internal class ReaderPane(
         persist()
         closed = true
         request.incrementAndGet()
+        wheel.cancel()
         persistTimer.stop()
         pdfView?.close()
         originalUrl?.let(OfflineHtml::detach)
@@ -600,7 +585,6 @@ internal class ReaderPane(
             checkNotNull(ReaderPane::class.java.getResourceAsStream("/offline-page.js"))
                 .bufferedReader().use { it.readText() }
         }
-        const val WHEEL_SPEED = 1.65
         const val MIN_ZOOM = ContinuousPdfView.MIN_ZOOM
         const val MAX_ZOOM = ContinuousPdfView.MAX_ZOOM
         const val ZOOM_STEP = 1.2

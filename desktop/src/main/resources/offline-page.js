@@ -2,6 +2,43 @@
 // character. Keep the author's text for copying, searching and script reads.
 (() => {
     if (!document.body) return;
+
+    // JavaFX WebKit rasterizes a rounded overflow clip over the entire box.
+    // On book-length pages the resulting mask can be hundreds of screens tall.
+    // Keep overflow, layout and the corners of normal cards intact.
+    function avoidHugeClipMasks() {
+        const marker = 'data-jy-flat-clip';
+        const style = document.createElement('style');
+        style.textContent = '[' + marker + '] { border-radius: 0 !important; }';
+        document.head.appendChild(style);
+        let flattened = new Set();
+        function updateClips() {
+            const needed = new Set();
+            const pending = [document.body];
+            while (pending.length) {
+                const box = pending.pop();
+                if (box.offsetHeight >= 8192) {
+                    const css = getComputedStyle(box);
+                    if ((css.overflowX !== 'visible' || css.overflowY !== 'visible') &&
+                        (flattened.has(box) || [css.borderTopLeftRadius, css.borderTopRightRadius,
+                            css.borderBottomLeftRadius, css.borderBottomRightRadius].some(r => parseFloat(r) > 0))) {
+                        needed.add(box);
+                    }
+                } else if (box !== document.body) continue;
+                for (const child of box.children) {
+                    if (child instanceof HTMLElement) pending.push(child);
+                }
+            }
+            // Batch writes after layout reads. Restore the corners when the
+            // document switches from a long chapter to a single quiz card.
+            for (const box of flattened) if (!needed.has(box)) box.removeAttribute(marker);
+            for (const box of needed) if (!flattened.has(box)) box.setAttribute(marker, '');
+            flattened = needed;
+        }
+        updateClips();
+        if (typeof ResizeObserver === 'function') new ResizeObserver(updateClips).observe(document.body);
+    }
+    if (document.head) avoidHugeClipMasks();
     if (document.querySelector('select.filter-sel') && document.getElementById('blindQuizBtn')) {
         const style = document.createElement('style');
         style.textContent = `

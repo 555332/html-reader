@@ -5,6 +5,7 @@ import com.local.htmlreader.data.HtmlDocument
 import com.local.htmlreader.data.ReadingPosition
 import javafx.application.Application
 import javafx.application.Platform
+import javafx.beans.property.SimpleBooleanProperty
 import javafx.collections.FXCollections
 import javafx.geometry.Insets
 import javafx.geometry.Pos
@@ -32,7 +33,9 @@ import javafx.scene.layout.Region
 import javafx.scene.layout.StackPane
 import javafx.scene.layout.VBox
 import javafx.stage.FileChooser
+import javafx.stage.Screen
 import javafx.stage.Stage
+import javafx.stage.StageStyle
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -42,6 +45,8 @@ fun main(args: Array<String>) = Application.launch(JingYue::class.java, *args)
 class JingYue : Application() {
     private lateinit var stage: Stage
     private lateinit var scene: Scene
+    private val immersive = SimpleBooleanProperty(false)
+    private var readingWindow: Stage? = null
     private lateinit var library: DesktopLibrary
     private lateinit var shelf: Parent
     private lateinit var resume: VBox
@@ -60,10 +65,7 @@ class JingYue : Application() {
     override fun start(primaryStage: Stage) {
         OfflineHtml.install()
         stage = primaryStage
-        stage.fullScreenExitHint = ""
-        // Let the reader close search and jump controls before Escape leaves full screen.
-        stage.fullScreenExitKeyCombination = KeyCombination.NO_MATCH
-        stage.fullScreenProperty().addListener { _, _, active -> reader?.fullScreenChanged(active) }
+        immersive.addListener { _, _, active -> changeReadingWindow(active) }
         javaClass.getResourceAsStream("/jingyue.png")?.use { stage.icons.add(javafx.scene.image.Image(it)) }
         val directory = System.getProperty("jingyue.home")?.let(::File)
             ?: File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "JingYue/library")
@@ -106,6 +108,45 @@ class JingYue : Application() {
         refresh()
         val startupFiles = parameters.raw.map(::File).filter(File::isFile)
         if (startupFiles.isNotEmpty()) importFiles(startupFiles, openAfter = startupFiles.size == 1)
+    }
+
+    // Preserve the decorated window's placement and maximized state. Windows
+    // composites this owned borderless surface without resizing the taskbar area
+    // of the original window or switching into exclusive full-screen mode.
+    private fun changeReadingWindow(active: Boolean) {
+        if (active) {
+            val screen = Screen.getScreensForRectangle(
+                stage.x + stage.width / 2, stage.y + stage.height / 2, 1.0, 1.0
+            ).firstOrNull() ?: Screen.getPrimary()
+            val bounds = screen.bounds
+            val overlay = Stage(StageStyle.UNDECORATED).apply {
+                initOwner(stage)
+                title = stage.title
+                isResizable = false
+                x = bounds.minX
+                y = bounds.minY
+                width = bounds.width
+                height = bounds.height
+                setOnCloseRequest { event ->
+                    event.consume()
+                    immersive.set(false)
+                    stage.close()
+                }
+            }
+            readingWindow = overlay
+            stage.scene = null
+            overlay.scene = scene
+            overlay.show()
+            overlay.requestFocus()
+        } else {
+            val overlay = readingWindow ?: return
+            overlay.scene = null
+            stage.scene = scene
+            overlay.hide()
+            readingWindow = null
+            stage.requestFocus()
+        }
+        reader?.fullScreenChanged(active)
     }
 
     override fun stop() {
@@ -206,7 +247,7 @@ class JingYue : Application() {
                 FileChooser.ExtensionFilter("所有文件", "*.*")
             )
         }
-        chooser.showOpenMultipleDialog(stage)?.let { importFiles(it) }
+        chooser.showOpenMultipleDialog(readingWindow ?: stage)?.let { importFiles(it) }
     }
 
     private fun importFiles(files: List<File>, openAfter: Boolean = false) {
@@ -238,13 +279,14 @@ class JingYue : Application() {
     private fun open(document: HtmlDocument) {
         reader?.close()
         runLibrary({ library.open(document.id) }, {})
-        val pane = ReaderPane(document, library.file(document), documentIo, stage, ::showShelf) { position ->
+        val pane = ReaderPane(document, library.file(document), documentIo, immersive, ::showShelf) { position ->
             savePosition(document, position)
         }
         reader = pane
         scene.root = pane
-        if (stage.isFullScreen) pane.fullScreenChanged(true)
+        if (immersive.get()) pane.fullScreenChanged(true)
         stage.title = "${document.title} · 静阅"
+        readingWindow?.title = stage.title
     }
 
     private fun savePosition(document: HtmlDocument, position: ReadingPosition) {
@@ -254,7 +296,7 @@ class JingYue : Application() {
     private fun showShelf() {
         reader?.close()
         reader = null
-        stage.isFullScreen = false
+        immersive.set(false)
         scene.root = shelf
         stage.title = "静阅"
         refresh()
