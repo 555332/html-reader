@@ -244,11 +244,11 @@ class AcceptanceInstrumentation : Instrumentation() {
 
     private fun pdfPosition(count: Int): Int? {
         val label = Regex("""第 (\d+) / $count 页""")
-        val text = findNode { label.matches(it.text.orEmpty()) }?.text ?: return null
+        val text = findNode { label.matches(it.text ?: "") }?.text ?: return null
         return label.matchEntire(text)?.groupValues?.get(1)?.toIntOrNull()
     }
 
-    private fun pdfZoom() = findNode { zoomLabel.matches(it.text.orEmpty()) }
+    private fun pdfZoom() = findNode { zoomLabel.matches(it.text ?: "") }
         ?.text?.toString()?.removeSuffix("%")?.toIntOrNull()
 
     private fun swipeToFollowingPdfPage(count: Int): Int {

@@ -102,12 +102,8 @@ jobs:
           gradle-version: '8.13'
       - name: Install Android platform and build tools
         run: bash qa/setup_android_sdk.sh
-      - name: Generate full document fixtures
-        run: |
-          python -m pip install -r qa/requirements.txt
-          python qa/generate_fixtures.py
-      - name: Build Android acceptance packages
-        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
+      - name: Build the Android release
+        run: gradle :app:assembleRelease --stacktrace
       - name: Sign and verify release for the maintainer's acceptance run
         if: github.repository == '555332/html-reader' && github.ref == 'refs/heads/codex/jingyue-2' && github.actor == '555332'
         env:
@@ -137,6 +133,12 @@ jobs:
         with:
           name: android-signature-verified
           path: build/dist/*.apk
+      - name: Generate full document fixtures
+        run: |
+          python -m pip install -r qa/requirements.txt
+          python qa/generate_fixtures.py
+      - name: Build Android acceptance packages
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
